@@ -1,0 +1,339 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline/promises";
+import { fileURLToPath } from "node:url";
+import { Command, CommanderError, Option } from "commander";
+import { ExitCode, HarnessError, formatIssue, type Issue } from "../core/errors.js";
+import { systemClock, type Clock } from "../core/fsutil.js";
+import { CONFIG_FILE, HARNESS_DIR } from "../core/paths.js";
+import * as wf from "../core/workflow.js";
+import * as gates from "../core/gates.js";
+import { loadConfig } from "../core/config.js";
+import { createRunner } from "../core/runners/index.js";
+import { defaultsFor, detectStack, initProject, type Detected } from "../core/init.js";
+
+export interface CliIO {
+  cwd: string;
+  out: (s: string) => void;
+  err: (s: string) => void;
+  clock?: Clock;
+  isTTY?: boolean;
+  /** 대화형 확인(테스트에서 주입) */
+  confirm?: (q: string) => Promise<boolean>;
+}
+
+/** cwd에서 위로 올라가며 harness.yaml 또는 .harness/가 있는 디렉터리를 찾는다 */
+export function findRoot(cwd: string): string {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, CONFIG_FILE)) || fs.existsSync(path.join(dir, HARNESS_DIR)))
+      return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(cwd);
+    dir = parent;
+  }
+}
+
+const HUMAN_ONLY = "[사람 전용]";
+
+export async function run(argv: string[], io: CliIO): Promise<number> {
+  const clock = io.clock ?? systemClock;
+  let code: number = ExitCode.OK;
+  const program = new Command();
+  program
+    .name("harness")
+    .description("요구사항 → 설계 → 테스트 → 구현 → 검증을 반자동으로 진행하는 AI 개발 하네스")
+    .exitOverride()
+    .configureOutput({ writeOut: (s) => io.out(s.trimEnd()), writeErr: (s) => io.err(s.trimEnd()) })
+    .showHelpAfterError();
+
+  const json = new Option("--json", "기계 판독 가능한 JSON 출력");
+  const root = () => findRoot(io.cwd);
+  const ctx = (): wf.Ctx => ({ root: root(), clock });
+  const gctx = (): gates.GateContext => {
+    const r = root();
+    const config = loadConfig(r);
+    return { root: r, config, runner: createRunner(config), clock };
+  };
+  const emit = (asJson: boolean, data: unknown, human: () => string) =>
+    io.out(asJson ? JSON.stringify(data, null, 2) : human());
+  const issuesText = (issues: Issue[]) => issues.map((i) => "  " + formatIssue(i)).join("\n");
+
+  program
+    .command("init")
+    .description("harness.yaml과 .harness/를 만든다 (스택 추정 후 확인)")
+    .option("--with-claude", "슬래시 커맨드·서브에이전트를 .claude/에 설치")
+    .addOption(new Option("--runner <runner>", "러너 지정").choices(["vitest", "pytest"]))
+    .option("-y, --yes", "확인 없이 기록")
+    .option("--force", "기존 파일 덮어쓰기")
+    .addOption(json)
+    .action(async (o) => {
+      const r = path.resolve(io.cwd);
+      let d: Detected | null = o.runner ? defaultsFor(o.runner, r) : detectStack(r);
+      if (!d) {
+        if (!o.yes && !(io.isTTY ?? process.stdin.isTTY)) {
+          throw new HarnessError(
+            "스택을 추정하지 못했습니다. --runner vitest|pytest를 지정하세요",
+            ExitCode.USAGE,
+          );
+        }
+        d = defaultsFor("vitest", r);
+      }
+      const summary = [
+        `러너: ${d.runner}${d.evidence.length ? ` (근거: ${d.evidence.join(", ")})` : ""}`,
+        `test: ${d.test}`,
+        `lint: ${d.lint || "(없음)"}`,
+        `typecheck: ${d.typecheck || "(없음)"}`,
+        `tests.dir: ${d.testsDir}`,
+      ].join("\n  ");
+      if (!o.yes) {
+        const tty = io.isTTY ?? process.stdin.isTTY;
+        if (!tty && !io.confirm) {
+          throw new HarnessError(
+            `추정한 설정:\n  ${summary}\n확인 후 --yes로 다시 실행하세요(또는 --runner로 지정)`,
+            ExitCode.USAGE,
+          );
+        }
+        const ok = io.confirm
+          ? await io.confirm(summary)
+          : await askYesNo(`추정한 설정:\n  ${summary}\n이대로 기록할까요? (Y/n) `);
+        if (!ok) {
+          io.out("취소했습니다. --runner로 지정하거나 harness.yaml을 직접 작성하세요.");
+          return;
+        }
+      }
+      const res = initProject(r, d, { withClaude: o.withClaude, force: o.force });
+      emit(!!o.json, { detected: d, ...res }, () =>
+        [
+          res.configWritten ? `✔ ${CONFIG_FILE} 작성` : `- ${CONFIG_FILE}이 이미 있어 건너뜀`,
+          res.indexCreated ? "✔ .harness/ 생성" : "- .harness/ 이미 있음",
+          ...res.claudeFiles.map((f) => `✔ ${f}`),
+          ...res.skipped.filter((s) => s !== CONFIG_FILE).map((s) => `- 이미 있어 건너뜀: ${s}`),
+          "",
+          '다음: harness new "<한 줄 요구사항>"',
+        ].join("\n"),
+      );
+    });
+
+  program
+    .command("new")
+    .description("피처 생성 (request.md, state=spec)")
+    .argument("<request>", "한 줄 요구사항")
+    .option("--slug <slug>", "ID에 붙일 영문 슬러그(기본: 요구사항에서 추출)")
+    .addOption(json)
+    .action((request: string, o) => {
+      const s = wf.newFeature(ctx(), request, o.slug);
+      emit(
+        !!o.json,
+        { featureId: s.featureId, phase: s.phase },
+        () => `✔ ${s.featureId} 생성 (단계: ${s.phase})\n다음: /h-spec`,
+      );
+    });
+
+  program
+    .command("status")
+    .description("현재 피처, 단계, 다음에 할 일")
+    .addOption(json)
+    .action((o) => {
+      const s = wf.status(ctx());
+      emit(!!o.json, s, () => {
+        const L: string[] = [];
+        if (s.featureId) {
+          L.push(`피처: ${s.featureId}${s.title ? ` — ${s.title}` : ""}`);
+          L.push(`단계: ${s.phase}${s.blocked ? ` (재개 시 → ${s.blocked.resumePhase})` : ""}`);
+          if (s.blocked) L.push(`막힌 이유: ${s.blocked.reason}`);
+          if (s.build && (s.phase === "build" || s.phase === "verify")) {
+            L.push(
+              `작업: ${s.build.completed.length}/${s.build.total} 완료${s.build.currentTask ? `, 현재 ${s.build.currentTask} (시도 ${s.build.attempts}/${s.build.maxAttempts})` : ""}`,
+            );
+          }
+          if (s.phase === "verify" && s.verify)
+            L.push(`리뷰 되돌림: ${s.verify.reviewRounds}/${s.verify.maxReviewRounds}`);
+        }
+        L.push("", `다음 할 일 (${s.next.who === "user" ? "사람" : "AI"}): ${s.next.what}`);
+        if (s.next.command) L.push(`  → ${s.next.command}`);
+        return L.join("\n");
+      });
+    });
+
+  program
+    .command("check")
+    .description("산출물의 형식·추적 검증")
+    .addArgument(
+      new Command()
+        .createArgument("<kind>", "spec | design | tests")
+        .choices(["spec", "design", "tests"]),
+    )
+    .addOption(json)
+    .action((kind: "spec" | "design" | "tests", o) => {
+      const r = wf.check(ctx(), kind);
+      if (!r.ok) code = ExitCode.VALIDATION;
+      emit(
+        !!o.json,
+        { kind: r.kind, ok: r.ok, issues: r.issues, trace: r.trace?.rows },
+        () =>
+          `${r.ok ? "✔" : "✘"} check ${kind}: ${r.ok ? "통과" : "실패"}${r.issues.length ? "\n" + issuesText(r.issues) : ""}`,
+      );
+    });
+
+  program
+    .command("advance")
+    .description("현재 단계의 완료 조건을 만족하면 다음 단계로 (게이트 제외)")
+    .addOption(json)
+    .action(async (o) => {
+      const r = await wf.advance(ctx());
+      if (!r.ok) code = ExitCode.VALIDATION;
+      emit(
+        !!o.json,
+        r,
+        () =>
+          `${r.ok ? "✔" : "✘"} ${r.message}${r.issues.length ? "\n" + issuesText(r.issues) : ""}`,
+      );
+    });
+
+  program
+    .command("test")
+    .description("러너 실행, 결과 요약, 시도 횟수 기록")
+    .option("--task <id>", "작업 ID (기본: 현재 작업)")
+    .option("--note <text>", "이번 시도의 원인 가설/메모(시도 기록에 남김)")
+    .addOption(json)
+    .action(async (o) => {
+      const r = await wf.runTests(ctx(), { task: o.task, note: o.note });
+      if (!r.ok) code = ExitCode.VALIDATION;
+      emit(!!o.json, r, () => {
+        const L = [`${r.ok ? "✔" : "✘"} ${r.message}`];
+        if (r.result) L.push(`  러너: ${r.result.status}, 로그: ${r.result.rawLogPath}`);
+        for (const e of r.result?.errors ?? []) L.push(`  오류: ${e}`);
+        const list = r.task ? r.relevant : (r.result?.tests ?? []);
+        for (const t of list)
+          L.push(
+            `  [${t.status}] ${t.name}${t.status === "fail" && t.message ? `\n      ${t.message.split("\n")[0]}` : ""}`,
+          );
+        if (r.issues.length) L.push(issuesText(r.issues));
+        if (r.suggestedCommit) L.push(`  커밋 메시지 제안: ${r.suggestedCommit}`);
+        return L.join("\n");
+      });
+    });
+
+  program
+    .command("verify")
+    .description("전체 테스트·린트·타입체크·추적·커버리지·리뷰 검사 → report.md")
+    .addOption(json)
+    .action(async (o) => {
+      const r = await wf.verify(ctx());
+      if (r.outcome !== "done") code = ExitCode.VALIDATION;
+      emit(!!o.json, r, () =>
+        [
+          `검증 결과: ${r.outcome}`,
+          ...r.reasons.map((x) => `  - ${x}`),
+          `보고서: .harness/features/${r.featureId}/report.md`,
+        ].join("\n"),
+      );
+    });
+
+  // ── 사람 전용 명령: CLI에만 존재. MCP/서브에이전트에는 노출하지 않는다 ──
+  const gate = () =>
+    new Command().createArgument("<gate>", "design | tests").choices(["design", "tests"]);
+  program
+    .command("approve")
+    .description(`${HUMAN_ONLY} 게이트 승인`)
+    .addArgument(gate())
+    .addOption(json)
+    .action((g: gates.Gate, o) => {
+      const r = gates.approve(gctx(), g);
+      emit(
+        !!o.json,
+        { phase: r.state.phase, issues: r.issues },
+        () =>
+          `✔ ${g} 승인 → ${r.state.phase}${g === "tests" ? " (테스트 잠금 기록: lock.json)" : ""}${r.issues.length ? "\n" + issuesText(r.issues) : ""}`,
+      );
+    });
+  program
+    .command("reject")
+    .description(`${HUMAN_ONLY} 게이트 반려`)
+    .addArgument(gate())
+    .requiredOption("--reason <text>", "반려 사유")
+    .addOption(json)
+    .action((g: gates.Gate, o) => {
+      const s = gates.reject(gctx(), g, o.reason);
+      emit(!!o.json, { phase: s.phase }, () => `✔ ${g} 반려 → ${s.phase} (사유: ${g}.feedback.md)`);
+    });
+  program
+    .command("unlock")
+    .description(`${HUMAN_ONLY} 테스트 잠금 해제 → 게이트②로`)
+    .addArgument(new Command().createArgument("<what>", "tests").choices(["tests"]))
+    .requiredOption("--reason <text>", "해제 사유")
+    .addOption(json)
+    .action((_w: string, o) => {
+      const s = gates.unlockTests(gctx(), o.reason);
+      emit(
+        !!o.json,
+        { phase: s.phase },
+        () => `✔ 테스트 잠금 해제 → ${s.phase}. 테스트를 고친 뒤 'harness approve tests'`,
+      );
+    });
+  program
+    .command("resume")
+    .description(`${HUMAN_ONLY} blocked 해제 (사유 해결 후)`)
+    .addOption(json)
+    .action((o) => {
+      const s = gates.resume(gctx());
+      emit(!!o.json, { phase: s.phase }, () => `✔ 재개 → ${s.phase}`);
+    });
+
+  try {
+    await program.parseAsync(argv, { from: "user" });
+    return code;
+  } catch (e) {
+    if (e instanceof CommanderError) {
+      if (
+        e.code === "commander.helpDisplayed" ||
+        e.code === "commander.version" ||
+        e.exitCode === 0
+      )
+        return ExitCode.OK;
+      return ExitCode.USAGE;
+    }
+    if (e instanceof HarnessError) {
+      const asJson = argv.includes("--json");
+      if (asJson)
+        io.out(
+          JSON.stringify({ error: e.message, exitCode: e.exitCode, issues: e.issues }, null, 2),
+        );
+      else io.err(`✘ ${e.message}${e.issues.length ? "\n" + issuesText(e.issues) : ""}`);
+      return e.exitCode;
+    }
+    io.err(`✘ 내부 오류: ${(e as Error).stack ?? e}`);
+    return ExitCode.INTERNAL;
+  }
+}
+
+async function askYesNo(q: string): Promise<boolean> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const a = (await rl.question(q)).trim().toLowerCase();
+    return a === "" || a === "y" || a === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
+const isMain = (() => {
+  try {
+    return (
+      process.argv[1] &&
+      fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
+  run(process.argv.slice(2), {
+    cwd: process.cwd(),
+    out: (s) => process.stdout.write(s + "\n"),
+    err: (s) => process.stderr.write(s + "\n"),
+  }).then((c) => process.exit(c));
+}

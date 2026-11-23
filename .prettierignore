@@ -3,3 +3,4 @@ node_modules
 tests/fixtures
 AI_agent.md
 *.md
+src/templates

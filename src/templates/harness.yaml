@@ -1,0 +1,18 @@
+version: 1
+project:
+  name: {{name}}
+runner: {{runner}} # vitest | pytest
+commands: # 하네스가 실행해도 되는 명령은 여기 적힌 것뿐
+  test: "{{test}}"
+  lint: "{{lint}}" # 선택, 비우면 건너뜀
+  typecheck: "{{typecheck}}" # 선택, 비우면 건너뜀
+  coverage: "" # 선택, 비우면 건너뜀
+tests:
+  dir: "{{testsDir}}"
+  coverageThreshold: 0 # 0이면 임계값 검사 안 함
+build:
+  maxAttempts: 3
+verify:
+  maxReviewRounds: 2
+  timeoutMs: 300000 # 명령 타임아웃(5분)
+implementer: claude-code # 확장 지점. 지금은 claude-code만
