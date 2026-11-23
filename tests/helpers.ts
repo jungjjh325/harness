@@ -52,3 +52,17 @@ export const VALID_TASKS = `test_files:
 - files: src/auth/login.ts
 - done_when: 위 AC의 테스트가 통과한다
 `;
+
+const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+
+/** 픽스처를 임시 디렉터리로 복사한다. vitest를 쓰도록 node_modules를 심볼릭 링크한다. */
+export function copyFixture(name: string): string {
+  const dst = tmpDir(`harness-${name}-`);
+  fs.cpSync(path.join(REPO_ROOT, "tests", "fixtures", name), dst, { recursive: true });
+  fs.symlinkSync(path.join(REPO_ROOT, "node_modules"), path.join(dst, "node_modules"), "dir");
+  return dst;
+}
+
+export function fixtureFile(name: string, rel: string): string {
+  return fs.readFileSync(path.join(REPO_ROOT, "tests", "fixtures", name, rel), "utf8");
+}

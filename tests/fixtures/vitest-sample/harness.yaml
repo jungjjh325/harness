@@ -1,0 +1,17 @@
+version: 1
+project:
+  name: vitest-sample
+runner: vitest
+commands:
+  test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json"
+  lint: ""
+  typecheck: ""
+  coverage: ""
+tests:
+  dir: "tests"
+  coverageThreshold: 0
+build:
+  maxAttempts: 3
+verify:
+  maxReviewRounds: 2
+implementer: claude-code

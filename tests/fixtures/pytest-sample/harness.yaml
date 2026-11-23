@@ -1,0 +1,8 @@
+version: 1
+project:
+  name: pytest-sample
+runner: pytest
+commands:
+  test: "python3 -m pytest -q -p no:cacheprovider --junitxml=.harness/tmp/junit.xml"
+tests:
+  dir: "tests"
