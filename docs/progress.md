@@ -1,6 +1,7 @@
 # 진행 상황
 
-- M0~M3 완료: 뼈대, core, 러너(vitest/pytest), 테스트 잠금, 게이트, CLI + 통합 테스트.
-- M4 템플릿 작성 완료: 슬래시 커맨드 6개, 서브에이전트 5개, `init --with-claude`(사람 전용 명령은 permissions.ask로 병합).
-  - 남은 것: 사용자 수동 시연 → docs/lessons.md 기록 → 프롬프트 수정.
-- 다음: M5 MCP 서버(stdio).
+- M0~M3, M5 완료. M6 문서(README, docs/file-formats.md, examples/calculator) 완료.
+- M4: 템플릿·설치 완료. **남은 것: 사용자가 Claude Code에서 /h-spec ~ /h-verify 수동 시연 → docs/lessons.md 기록 → 프롬프트 수정.**
+- CLI만으로 퀵스타트 흐름(examples/calculator, divide 피처) 끝까지 통과 확인함.
+- 미결: 라이선스, npm 배포 여부, test_files만으로 소유 판별이 충분한지(시연 후 확정).
+- 다음: GitHub 원격 저장소 연결 후 push, M4 시연.

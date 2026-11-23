@@ -237,7 +237,7 @@ project:
   name: my-project
 runner: vitest            # vitest | pytest
 commands:                 # 하네스가 실행해도 되는 명령은 여기 적힌 것뿐
-  test: "npx vitest run --reporter=json"
+  test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json"
   lint: "npx eslint ."            # 선택
   typecheck: "npx tsc --noEmit"   # 선택
   coverage: ""                    # 선택, 비우면 건너뜀
@@ -248,6 +248,7 @@ build:
   maxAttempts: 3
 verify:
   maxReviewRounds: 2
+  timeoutMs: 300000               # 명령 타임아웃(기본 5분)
 implementer: claude-code          # 확장 지점. 지금은 claude-code만
 ```
 
@@ -452,8 +453,28 @@ interface Runner {
 
 ## 12. 열린 결정 (구현 전에 사용자에게 확인)
 
-- 저장소 이름과 라이선스(GitHub 오픈소스 공개 예정. MIT 권장)
-- 하네스 CLI의 npm 패키지명 / 배포 여부(M6 이후)
-- `/h-` 접두사 커맨드 이름을 그대로 쓸지
-- pytest 러너의 JSON 리포터 선택(`pytest-json-report` 의존 여부 — 대상 프로젝트에 설치를 요구하게 되므로 M2 시작 전에 확인)
-- 피처 테스트 파일 소유 판별 방식이 `tasks.md`의 `test_files:`만으로 충분한지(M1 진행 중 확인)
+- ~~저장소 이름과 라이선스~~ → 이름 `harness`, 라이선스는 나중에 결정(LICENSE 파일 없음) **(미결: 라이선스)**
+- 하네스 CLI의 npm 패키지명 / 배포 여부(M6 이후) **(미결)**
+- ~~`/h-` 접두사~~ → 그대로 사용
+- ~~pytest 리포터~~ → pytest 내장 `--junitxml`(JUnit XML) 사용. 대상 프로젝트에 플러그인 설치 불필요
+- 피처 테스트 파일 소유 판별 방식이 `tasks.md`의 `test_files:`만으로 충분한지 → 현재 `test_files`만 사용. M4 시연에서 문제가 없으면 확정 **(확인 대기)**
+
+---
+
+## 13. 구현 중 확정된 규격 변경 기록
+
+정식 규격은 `docs/file-formats.md`. 아래는 이 문서의 초기 기준과 달라진 점이다.
+
+- **vitest 리포트**: vitest 5는 `--reporter=json` 결과를 stdout이 아니라 파일로 쓴다. `commands.test`에 `--outputFile=<상대경로>`를 두고 러너가 그 파일을 읽는다(없으면 stdout → `.vitest/json/output.json`).
+- **pytest 리포트**: `--junitxml=<상대경로>` 필수. 의존성 없는 최소 XML 파서로 읽는다.
+- **harness.yaml**: `verify.timeoutMs`(기본 300000) 추가.
+- **state.json**: `blocked`는 `{ reason, resumePhase, at } | null`. `build.completed`(통과한 작업 ID 목록) 추가.
+- **Runner 인터페이스**: `scanSource(file, content)` 추가(소스에서 테스트 선언·AC ID 추출), `RunResult`에 `errors`, `exitCode`, `tests[].file` 추가, `run()` 옵션에 `logPath`, `timeoutMs` 추가. 특정 파일만 볼 때도 명령에 덧붙이지 않고 전체 실행 후 결과를 거른다.
+- **review.md**: 맨 위 `round: N`(= `verify.reviewRounds + 1`)이 있어야 이번 라운드 리뷰로 인정. 지적은 `- [blocker|major|minor] ...`.
+- **테스트 잠금 해시**: CRLF→LF 정규화 후 SHA-256(기기 간 줄바꿈 차이 무시). 해제 시 이전 잠금은 `lock.prev.json`으로 보존.
+- **test-change-request.md**: 있으면 `advance`가 blocked로 보낸다. 사람이 `unlock tests`(수용) 또는 파일 삭제 후 `resume`(거절).
+- **resume**: build/verify로 돌아갈 때 잠금 불일치·테스트 변경 요청이 남아 있으면 거부. 재개 시 현재 작업 시도 횟수와 리뷰 되돌림 횟수를 0으로.
+- **verify 결과**: `done | needs_review | back_to_build | blocked`. 테스트/린트/타입체크/추적 실패도 build로 되돌리며 되돌림 횟수에 포함.
+- **`harness test --note`**: 시도별 원인 가설을 `attempts/<T-ID>.md`에 기록(AI가 `.harness/`를 직접 수정하지 않도록).
+- **`init --with-claude`**: `.claude/settings.json`의 `permissions.ask`에 approve/reject/unlock/resume을 병합 → AI가 터미널로 실행하려 해도 사람 확인 창이 뜬다.
+- **추가 개발 의존성**: `typescript-eslint`, `@eslint/js`(eslint로 TS를 검사하는 데 필요), `@types/node`(tsc 타입). 런타임 의존성은 7장 목록 그대로.
