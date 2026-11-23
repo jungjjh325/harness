@@ -1,13 +1,14 @@
 {
   "name": "harness",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Semi-automatic AI dev harness: spec → design → tests → build → verify",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/copy-templates.mjs",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepare": "npm run build"
   },
   "keywords": [],
   "author": "",
@@ -34,5 +35,10 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "docs"
+  ]
 }

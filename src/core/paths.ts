@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 /** 모든 경로는 대상 프로젝트 루트 기준 상대경로로 저장한다(NFR-1). */
@@ -37,4 +38,16 @@ export function resolveInside(root: string, rel: string): string {
 
 export function toPosixRelative(root: string, abs: string): string {
   return path.relative(root, abs).split(path.sep).join("/");
+}
+
+/** cwd에서 위로 올라가며 harness.yaml 또는 .harness/가 있는 디렉터리를 찾는다. 없으면 cwd. */
+export function findRoot(cwd: string): string {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, CONFIG_FILE)) || fs.existsSync(path.join(dir, HARNESS_DIR)))
+      return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(cwd);
+    dir = parent;
+  }
 }

@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { Command, CommanderError, Option } from "commander";
 import { ExitCode, HarnessError, formatIssue, type Issue } from "../core/errors.js";
 import { systemClock, type Clock } from "../core/fsutil.js";
-import { CONFIG_FILE, HARNESS_DIR } from "../core/paths.js";
+import { CONFIG_FILE, findRoot } from "../core/paths.js";
+
+export { findRoot };
 import * as wf from "../core/workflow.js";
 import * as gates from "../core/gates.js";
 import { loadConfig } from "../core/config.js";
@@ -21,18 +23,6 @@ export interface CliIO {
   isTTY?: boolean;
   /** 대화형 확인(테스트에서 주입) */
   confirm?: (q: string) => Promise<boolean>;
-}
-
-/** cwd에서 위로 올라가며 harness.yaml 또는 .harness/가 있는 디렉터리를 찾는다 */
-export function findRoot(cwd: string): string {
-  let dir = path.resolve(cwd);
-  for (;;) {
-    if (fs.existsSync(path.join(dir, CONFIG_FILE)) || fs.existsSync(path.join(dir, HARNESS_DIR)))
-      return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return path.resolve(cwd);
-    dir = parent;
-  }
 }
 
 const HUMAN_ONLY = "[사람 전용]";
