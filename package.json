@@ -1,0 +1,38 @@
+{
+  "name": "harness",
+  "version": "1.0.0",
+  "description": "Semi-automatic AI dev harness: spec → design → tests → build → verify",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-templates.mjs",
+    "test": "vitest run",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.1"
+  },
+  "type": "module",
+  "private": true,
+  "bin": {
+    "harness": "dist/cli/index.js",
+    "harness-mcp": "dist/mcp/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
