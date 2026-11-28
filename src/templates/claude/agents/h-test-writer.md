@@ -10,7 +10,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 
 - `.harness/features/<featureId>/spec.md`, `design.md`, `tasks.md`
 - (있으면) `tests.feedback.md` — 반려 사유. 반드시 반영.
-- `harness.yaml`의 `runner`(vitest | pytest)와 `tests.dir`
+- `harness.yaml`의 `runner`(vitest | pytest), `tests.dir`, `project.root`
 
 ## 출력
 
@@ -41,6 +41,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 - 테스트 목적은 **AC 검증**이지 구현 세부 검증이 아니다. design.md의 공개 인터페이스만 사용한다(내부 함수, private 상태에 의존하지 않는다).
 - 구현이 아직 없으므로 import 대상 모듈이 없으면 design.md의 인터페이스대로 **빈 껍데기(stub)** 를 만들어 구문/import 오류 없이 실행되게 한다. stub은 `throw new Error("not implemented")` / `raise NotImplementedError`만 한다. (stub 파일은 테스트 파일이 아니므로 잠기지 않는다.)
 - 결정적이어야 한다: 시간·난수·네트워크에 의존하지 않는다(필요하면 주입·고정).
+- 경로(`tests.dir`, `test_files`, `files`)는 모두 **저장소 루트 기준** 상대경로다. `harness.yaml`의 `project.root`가 있으면 테스트·린트 명령은 그 폴더에서 실행된다(예: `root: backend`면 `backend/tests/test_x.py`로 적는다).
 
 ## 확인
 

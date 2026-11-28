@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { ExitCode, HarnessError, type Issue } from "./errors.js";
 import { featureFile, toPosixRelative } from "./paths.js";
 import { readTextIfExists, writeFileAtomic, type Clock } from "./fsutil.js";
-import { configExists, loadConfig, type Config } from "./config.js";
+import { configExists, loadConfig, workdirOf, type Config } from "./config.js";
 import { isInitialized, readIndex, requireActive, createFeature } from "./feature.js";
 import { envWarnings, writeState, type State } from "./state.js";
 import { transition } from "./transitions.js";
@@ -271,6 +271,7 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
       const { config, runner } = load(ctx.root);
       const result = await runner.run({
         cwd: ctx.root,
+        workdir: config.project.root,
         files: c.tasks!.testFiles,
         logPath: rel(state.featureId, "runs/tests-red.log"),
         timeoutMs: config.verify.timeoutMs,
@@ -397,6 +398,7 @@ export async function runTests(
   if (phase === "tests" || phase === "tests_review") {
     const result = await runner.run({
       cwd: ctx.root,
+      workdir: config.project.root,
       files: testFiles,
       logPath: rel(state.featureId, "runs/tests-red.log"),
       timeoutMs: config.verify.timeoutMs,
@@ -466,6 +468,7 @@ export async function runTests(
   const logPath = rel(state.featureId, `attempts/${task.id}-a${attempt}.log`);
   const result = await runner.run({
     cwd: ctx.root,
+    workdir: config.project.root,
     files: testFiles,
     logPath,
     timeoutMs: config.verify.timeoutMs,
@@ -608,6 +611,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
   // 1. 전체 테스트
   const result = await runner.run({
     cwd: ctx.root,
+    workdir: config.project.root,
     logPath: rel(fid, "runs/verify-tests.log"),
     timeoutMs: config.verify.timeoutMs,
   });
@@ -632,7 +636,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
       continue;
     }
     const logPath = rel(fid, `runs/verify-${name}.log`);
-    const r = await execCommand(cmd, ctx.root, config.verify.timeoutMs);
+    const r = await execCommand(cmd, workdirOf(ctx.root, config), config.verify.timeoutMs);
     writeRawLog(ctx.root, logPath, cmd, r);
     const ok = r.exitCode === 0 && !r.timedOut;
     commands.push({ name, configured: true, ok, exitCode: r.exitCode, logPath });
@@ -641,7 +645,11 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
   let pct: number | null = null;
   if (config.commands.coverage) {
     const logPath = rel(fid, "runs/verify-coverage.log");
-    const r = await execCommand(config.commands.coverage, ctx.root, config.verify.timeoutMs);
+    const r = await execCommand(
+      config.commands.coverage,
+      workdirOf(ctx.root, config),
+      config.verify.timeoutMs,
+    );
     writeRawLog(ctx.root, logPath, config.commands.coverage, r);
     pct = parseCoverage(r.stdout + "\n" + r.stderr);
     let detail: string | undefined;

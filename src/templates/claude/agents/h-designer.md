@@ -36,7 +36,7 @@ test_files:
 - **모든 작업은 하나 이상의 AC를 covers 한다. 모든 AC는 하나 이상의 작업에 연결된다.**
 - 작업 하나 = 한 번의 구현 루프로 끝낼 크기(변경 파일 1~3개).
 - 의존 순서대로 나열한다(앞 작업이 뒤 작업의 전제).
-- 경로는 모두 프로젝트 루트 기준 상대경로.
+- 경로(`tests.dir`, `test_files`, `files`)는 모두 **저장소 루트 기준** 상대경로다. `harness.yaml`의 `project.root`가 있으면 테스트·린트 명령은 그 폴더에서 실행된다(예: `root: backend`면 `backend/tests/test_x.py`로 적는다).
 
 ## 금지
 

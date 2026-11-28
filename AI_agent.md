@@ -479,3 +479,4 @@ interface Runner {
 - **`init --with-claude`**: `.claude/settings.json`의 `permissions.ask`에 approve/reject/unlock/resume을 병합(`harness`, `npx harness`, `node …dist/cli/index.js` 형태). 명령 글자 비교라 등록된 형태에만 걸리고 다른 에이전트에는 적용되지 않는다(보안 경계 아님).
 - **사람 전용 명령 실행 환경 기록**(M7-1): `state.json`의 `approvals.*`와 `history[]`에 선택 필드 `env: { tty, agents }`. `agents`는 감지된 환경변수 이름만(현재 `CLAUDECODE`). 에이전트 변수가 있거나 TTY가 없으면 실행 결과·`status`·`report.md`에 경고. 에이전트 변수 + TTY이면 계속할지 묻는다. 차단이 아니라 흔적 남기기.
 - **추가 개발 의존성**: `typescript-eslint`, `@eslint/js`(eslint로 TS를 검사하는 데 필요), `@types/node`(tsc 타입). 런타임 의존성은 7장 목록 그대로.
+- **`project.root`**(M7-2): `harness.yaml`의 `project.root`(선택, 기본 `.`). `commands.*`는 그 폴더에서 실행하고, 명령 안의 리포트 경로도 그 폴더 기준(합친 결과가 저장소 안이면 `..` 허용). `tests.dir`·`test_files`·잠금·결과의 `file`·로그·`.harness/`는 저장소 루트 기준. `RunOptions`에 `workdir` 추가. pytest 결과 파일은 `project.root` 안에서만 찾는다. `init --project-root`, 하위 폴더 후보 감지, pytest 기본 명령에 `-o junit_family=xunit1`.

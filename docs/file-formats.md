@@ -39,6 +39,7 @@
 version: 1
 project:
   name: my-project
+  root: "."                       # 선택. commands.*를 실행할 폴더(저장소 루트 기준, 기본 ".")
 runner: vitest                    # vitest | pytest
 commands:                         # 하네스가 실행하는 명령은 이것뿐
   test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json"
@@ -61,7 +62,34 @@ implementer: claude-code
 | runner | 요구사항 | 기본값 |
 |---|---|---|
 | vitest | `--reporter=json`. 리포트 위치는 `--outputFile=<상대경로>`에서 읽는다(vitest 5+는 JSON을 stdout이 아니라 파일로 쓴다). 없으면 stdout → `.vitest/json/output.json` 순으로 찾는다. | `npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json` |
-| pytest | `--junitxml=<상대경로>` 필수(pytest 내장 기능, 플러그인 설치 불필요). | `python3 -m pytest -q -p no:cacheprovider --junitxml=.harness/tmp/junit.xml` |
+| pytest | `--junitxml=<상대경로>` 필수(pytest 내장 기능, 플러그인 설치 불필요). | `python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=.harness/tmp/junit.xml` |
+
+### project.root (하위 폴더 대상)
+
+저장소 안의 하위 폴더(예: `backend/`)가 실제 프로젝트일 때 쓴다.
+
+```yaml
+project:
+  name: ai-diary
+  root: backend
+commands:
+  test: "python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=../.harness/tmp/junit.xml"
+tests:
+  dir: backend/tests   # 저장소 루트 기준
+```
+
+| 항목 | 기준 |
+|---|---|
+| `commands.*` 실행 위치 | `project.root` |
+| 명령 안의 `--junitxml`, `--outputFile` | `project.root` (합친 결과가 저장소 안이면 `..` 허용) |
+| `tests.dir`, `test_files`, `files`, 잠금, 추적, 결과의 `file` | 저장소 루트 |
+| 실행 로그, `.harness/` | 저장소 루트 |
+
+- 절대경로, 저장소 밖, 없는 폴더는 줄 번호가 있는 오류.
+- `project.root` 안에 `.harness/`나 `harness.yaml`이 있으면 오류(`findRoot`가 그 폴더를 저장소 루트로 오인한다).
+- pytest: JUnit의 `file`/`classname`은 **pytest rootdir 기준**이다. 하네스는 결과 파일을 `project.root` 안에서만 찾고 `project.root/`를 앞에 붙인다. 못 찾으면 오류("pytest rootdir가 project.root와 다른지 확인하세요") — `project.root`에 `pytest.ini`(또는 `pyproject.toml`의 `[tool.pytest.ini_options]`)를 두거나 명령에 `--rootdir=.`를 준다.
+- `harness init`은 루트와 바로 아래 폴더에서 스택 근거 파일을 찾는다. 후보가 둘 이상이면 대화형에서는 고르게 하고, `--yes`면 루트를 쓰고 다른 후보를 출력한다. TTY가 아니고 `--yes`도 없으면 후보를 보여 주고 중단한다. `--project-root <dir>`로 직접 지정할 수 있다.
+- 새 pytest 기본 명령에는 `-o junit_family=xunit1`(결과에 `file` 속성 포함)이 들어간다.
 
 - 하네스는 이 문자열을 **그대로** 쉘로 실행한다. 다른 문자열(파일 목록 등)을 이어 붙이지 않는다. 특정 파일만 보고 싶을 때는 전체를 실행한 뒤 결과를 걸러낸다.
 - 오류는 줄 번호와 함께 보고한다.

@@ -126,7 +126,7 @@ harness status
 
 | 명령 | 동작 | 실행 주체 |
 |---|---|---|
-| `harness init [--with-claude] [--runner vitest\|pytest] [-y]` | 초기화 | 사람 |
+| `harness init [--with-claude] [--runner vitest\|pytest] [--project-root <dir>] [-y]` | 초기화. 하위 폴더(예: `backend/`)가 프로젝트면 `--project-root`([project.root](docs/file-formats.md#projectroot-하위-폴더-대상)) | 사람 |
 | `harness new "<요구사항>"` | 피처 생성(`request.md`, 단계=spec) | 사람/AI |
 | `harness status` | 현재 단계와 다음 할 일 | 누구나 |
 | `harness check spec\|design\|tests` | 형식·추적 검증 | 누구나 |

@@ -5,7 +5,7 @@ import { execCommand, writeRawLog, commentsAbove } from "./exec.js";
 import { parseJUnit } from "./junit.js";
 import { extractAcIds } from "../spec.js";
 import type { DeclaredTest } from "../trace.js";
-import { normalizeRelative } from "../paths.js";
+import { normalizeRelative, repoPathFromWorkdir } from "../paths.js";
 
 const DEF_RE = /^\s*(?:async\s+)?def\s+(test\w*)\s*\(/;
 
@@ -43,32 +43,52 @@ export class PytestRunner implements Runner {
     return out;
   }
 
-  /** classname(tests.test_x 또는 tests.test_x.TestCls)에서 실제 파일 경로를 찾는다 */
-  private resolveFile(cwd: string, classname: string, fileAttr?: string): string {
-    if (fileAttr) return normalizeRelative(fileAttr) ?? fileAttr;
+  /**
+   * classname(tests.test_x 또는 tests.test_x.TestCls) 또는 file 속성에서 실제 파일 경로를 찾는다.
+   * 결과는 저장소 루트 기준. file 속성은 pytest rootdir 기준이므로 workdir를 앞에 붙인다.
+   * workdir가 "."가 아니면 workdir 안에서만 찾는다(루트의 같은 이름 파일로 대체하지 않는다). 못 찾으면 null.
+   */
+  private resolveFile(
+    cwd: string,
+    workdir: string,
+    classname: string,
+    fileAttr?: string,
+  ): string | null {
+    const sub = workdir !== ".";
+    const prefix = (rel: string) => (sub ? `${workdir}/${rel}` : rel);
+    if (fileAttr) {
+      const norm = normalizeRelative(fileAttr) ?? fileAttr;
+      if (!sub) return norm;
+      const cand = prefix(norm);
+      return fs.existsSync(path.join(cwd, cand)) ? cand : null;
+    }
     const parts = classname.split(".");
     for (let n = parts.length; n > 0; n--) {
-      const rel = parts.slice(0, n).join("/") + ".py";
+      const rel = prefix(parts.slice(0, n).join("/") + ".py");
       if (fs.existsSync(path.join(cwd, rel))) return rel;
     }
-    return parts.join("/") + ".py";
+    return sub ? null : parts.join("/") + ".py";
   }
 
   async run(opts: RunOptions): Promise<RunResult> {
-    const xmlRel = junitPathFromCommand(this.command);
+    const workdir = opts.workdir ?? ".";
+    const xmlCmd = junitPathFromCommand(this.command);
+    const xmlRel = xmlCmd ? repoPathFromWorkdir(workdir, xmlCmd) : null;
     const base = { rawLogPath: opts.logPath };
-    if (!xmlRel || normalizeRelative(xmlRel) === null) {
+    if (!xmlRel) {
       return {
         ...base,
         exitCode: null,
         status: "error",
         tests: [],
-        errors: ["commands.test에 프로젝트 안의 상대경로로 --junitxml=<경로>를 지정해야 합니다"],
+        errors: [
+          "commands.test에 저장소 안을 가리키는 상대경로로 --junitxml=<경로>를 지정해야 합니다(project.root 기준)",
+        ],
       };
     }
     const xmlAbs = path.join(opts.cwd, xmlRel);
     fs.rmSync(xmlAbs, { force: true });
-    const r = await execCommand(this.command, opts.cwd, opts.timeoutMs);
+    const r = await execCommand(this.command, path.join(opts.cwd, workdir), opts.timeoutMs);
     writeRawLog(opts.cwd, opts.logPath, this.command, r);
     const withCode = { ...base, exitCode: r.exitCode };
     if (r.timedOut)
@@ -92,8 +112,13 @@ export class PytestRunner implements Runner {
     const tests: TestResult[] = [];
     const declaredCache = new Map<string, DeclaredTest[]>();
 
+    const unresolved = new Set<string>();
     for (const c of cases) {
-      const file = this.resolveFile(opts.cwd, c.classname || c.name, c.file);
+      const file = this.resolveFile(opts.cwd, workdir, c.classname || c.name, c.file);
+      if (file === null) {
+        unresolved.add(c.file ?? c.classname ?? c.name);
+        continue;
+      }
       if (filter && !filter.has(file)) continue;
       if (c.outcome === "error") {
         errors.push(
@@ -122,6 +147,11 @@ export class PytestRunner implements Runner {
         status: c.outcome as "pass" | "fail" | "skip",
         ...(c.outcome === "fail" && c.message ? { message: c.message } : {}),
       });
+    }
+    for (const u of unresolved) {
+      errors.push(
+        `${u}: 결과의 테스트 파일을 project.root(${workdir}) 안에서 찾지 못했습니다. pytest rootdir가 project.root와 다른지 확인하세요(${workdir}/에 pytest.ini 등 설정 파일을 두거나 --rootdir=.)`,
+      );
     }
     // pytest 종료 코드: 0 통과, 1 실패, 그 외(2 중단, 3 내부, 4 사용, 5 수집 0개)는 실행 오류
     if (r.exitCode !== 0 && r.exitCode !== 1 && errors.length === 0) {

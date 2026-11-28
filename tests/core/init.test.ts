@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { detectStack, initProject, defaultsFor, TEMPLATES_DIR } from "../../src/core/init.js";
+import {
+  detectStack,
+  detectCandidates,
+  initProject,
+  defaultsFor,
+  TEMPLATES_DIR,
+} from "../../src/core/init.js";
+import { run, type CliIO } from "../../src/cli/index.js";
 import { parseConfig } from "../../src/core/config.js";
 import { tmpDir, write } from "../helpers.js";
 
@@ -119,5 +126,89 @@ describe("Claude 템플릿 안전장치", () => {
     ]) {
       expect(text).toContain(s);
     }
+  });
+});
+
+describe("init: 하위 폴더 대상(project.root)", () => {
+  function cli(root: string, extra: Partial<CliIO> = {}) {
+    return async (...argv: string[]) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(argv, {
+        cwd: root,
+        out: (s) => out.push(s),
+        err: (s) => err.push(s),
+        isTTY: false,
+        env: {},
+        ...extra,
+      });
+      return { code, stdout: out.join("\n"), stderr: err.join("\n") };
+    };
+  }
+  const twoStacks = () => {
+    const root = tmpDir();
+    write(root, "package.json", JSON.stringify({ name: "web", devDependencies: { vitest: "1" } }));
+    write(root, "backend/pytest.ini", "[pytest]\n");
+    write(root, "backend/tests/test_a.py", "");
+    return root;
+  };
+
+  it("루트와 바로 아래 폴더에서 후보를 찾고, 하위 폴더 후보는 경로를 루트 기준으로 맞춘다", () => {
+    const c = detectCandidates(twoStacks());
+    expect(c.map((x) => [x.projectRoot, x.runner])).toEqual([
+      [".", "vitest"],
+      ["backend", "pytest"],
+    ]);
+    expect(c[1]).toMatchObject({
+      testsDir: "backend/tests",
+      test: "python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=../.harness/tmp/junit.xml",
+      evidence: ["backend/pytest.ini"],
+    });
+  });
+
+  it("후보가 여럿이면: TTY 아님+--yes 없음 → 후보를 보여 주고 중단", async () => {
+    const root = twoStacks();
+    const r = await cli(root)("init");
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("backend — pytest");
+    expect(fs.existsSync(path.join(root, "harness.yaml"))).toBe(false);
+  });
+
+  it("후보가 여럿이면: --yes → 루트를 쓰고 다른 후보를 출력", async () => {
+    const root = twoStacks();
+    const r = await cli(root)("init", "--yes");
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("다른 후보");
+    expect(r.stdout).toContain("backend — pytest");
+    expect(fs.readFileSync(path.join(root, "harness.yaml"), "utf8")).toContain("root: .");
+  });
+
+  it("후보가 여럿이면: 대화형으로 고른 폴더를 project.root로 기록", async () => {
+    const root = twoStacks();
+    const r = await cli(root, { isTTY: true, ask: async () => "2", confirm: async () => true })(
+      "init",
+    );
+    expect(r.code).toBe(0);
+    const { config } = parseConfig(fs.readFileSync(path.join(root, "harness.yaml"), "utf8"));
+    expect(config).toMatchObject({
+      runner: "pytest",
+      project: { root: "backend" },
+      tests: { dir: "backend/tests" },
+      commands: { test: expect.stringContaining("--junitxml=../.harness/tmp/junit.xml") },
+    });
+  });
+
+  it("--project-root로 직접 지정, 없는 폴더는 사용 오류", async () => {
+    const root = twoStacks();
+    expect((await cli(root)("init", "--yes", "--project-root", "nope")).code).toBe(2);
+    expect((await cli(root)("init", "--yes", "--project-root", "../x")).code).toBe(2);
+    expect((await cli(root)("init", "--yes", "--project-root", "backend")).code).toBe(0);
+    const { config } = parseConfig(fs.readFileSync(path.join(root, "harness.yaml"), "utf8"));
+    expect(config!.project.root).toBe("backend");
+    expect(config!.runner).toBe("pytest");
+  });
+
+  it("새 pytest 기본 명령에는 junit_family=xunit1이 들어간다", () => {
+    expect(defaultsFor("pytest", tmpDir()).test).toContain("-o junit_family=xunit1");
   });
 });

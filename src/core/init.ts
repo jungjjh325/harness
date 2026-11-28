@@ -21,7 +21,13 @@ export interface Detected {
   typecheck: string;
   testsDir: string;
   evidence: string[];
+  /** commands.*를 실행할 폴더(저장소 루트 기준). 기본 "." */
+  projectRoot: string;
 }
+
+const PYTEST_CMD =
+  "python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=.harness/tmp/junit.xml";
+const VITEST_CMD = "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json";
 
 const has = (root: string, f: string) => fs.existsSync(path.join(root, f));
 
@@ -61,11 +67,12 @@ export function detectStack(root: string): Detected | null {
       return {
         runner: "vitest",
         name: (pkg.name ?? name).replace(/^@[^/]+\//, ""),
-        test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json",
+        test: VITEST_CMD,
         lint: eslint ? "npx eslint ." : "",
         typecheck: ts ? "npx tsc --noEmit" : "",
         testsDir: has(root, "tests") ? "tests" : has(root, "test") ? "test" : "tests",
         evidence: [...evidence, ...(eslint ? ["eslint"] : []), ...(ts ? ["tsconfig.json"] : [])],
+        projectRoot: ".",
       };
     }
   }
@@ -76,11 +83,12 @@ export function detectStack(root: string): Detected | null {
     return {
       runner: "pytest",
       name,
-      test: "python3 -m pytest -q -p no:cacheprovider --junitxml=.harness/tmp/junit.xml",
+      test: PYTEST_CMD,
       lint: ruff ? "ruff check ." : "",
       typecheck: mypy ? "mypy ." : "",
       testsDir: has(root, "tests") ? "tests" : "test",
       evidence: [...pyFiles, ...(ruff ? ["ruff"] : []), ...(mypy ? ["mypy"] : [])],
+      projectRoot: ".",
     };
   }
   return null;
@@ -94,25 +102,65 @@ export function defaultsFor(runner: Config["runner"], root: string): Detected {
       .basename(path.resolve(root))
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "-") || "project";
-  return runner === "vitest"
-    ? {
-        runner,
-        name,
-        test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json",
-        lint: "",
-        typecheck: "",
-        testsDir: "tests",
-        evidence: [],
-      }
-    : {
-        runner,
-        name,
-        test: "python3 -m pytest -q -p no:cacheprovider --junitxml=.harness/tmp/junit.xml",
-        lint: "",
-        typecheck: "",
-        testsDir: "tests",
-        evidence: [],
-      };
+  return {
+    runner,
+    name,
+    test: runner === "vitest" ? VITEST_CMD : PYTEST_CMD,
+    lint: "",
+    typecheck: "",
+    testsDir: "tests",
+    evidence: [],
+    projectRoot: ".",
+  };
+}
+
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "venv",
+  "__pycache__",
+  "tests",
+  "test",
+]);
+
+/** 루트와 바로 아래 폴더에서 스택 근거 파일을 찾는다. 결과의 경로는 저장소 루트 기준으로 맞춘다. */
+export function detectCandidates(root: string): Detected[] {
+  const out: Detected[] = [];
+  const top = detectStack(root);
+  if (top) out.push(top);
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    /* 없음 */
+  }
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+    const d = detectStack(path.join(root, e.name));
+    if (d) out.push(forSubdir(d, e.name, top?.name ?? d.name));
+  }
+  return out;
+}
+
+/** 하위 폴더 기준으로 추정한 설정을 project.root 규칙에 맞게 바꾼다 */
+export function forSubdir(d: Detected, sub: string, name = d.name): Detected {
+  if (sub === "." || !sub) return { ...d, projectRoot: "." };
+  const up = sub
+    .split("/")
+    .filter(Boolean)
+    .map(() => "..")
+    .join("/");
+  // 리포트는 저장소 루트의 .harness/tmp/에 쓴다(project.root 안에 .harness/가 생기면 안 된다)
+  const test = d.test.replace(/(=)(\.harness\/)/, `$1${up}/$2`);
+  return {
+    ...d,
+    name,
+    test,
+    testsDir: `${sub}/${d.testsDir}`,
+    evidence: d.evidence.map((e) => (/\./.test(e) && !e.includes(" ") ? `${sub}/${e}` : e)),
+    projectRoot: sub,
+  };
 }
 
 export function renderConfig(d: Detected): string {
@@ -120,6 +168,7 @@ export function renderConfig(d: Detected): string {
   const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return tpl
     .replace("{{name}}", d.name)
+    .replace("{{projectRoot}}", d.projectRoot)
     .replace("{{runner}}", d.runner)
     .replace("{{test}}", esc(d.test))
     .replace("{{lint}}", esc(d.lint))

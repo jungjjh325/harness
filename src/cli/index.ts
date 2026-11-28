@@ -13,7 +13,15 @@ import * as wf from "../core/workflow.js";
 import * as gates from "../core/gates.js";
 import { loadConfig } from "../core/config.js";
 import { createRunner } from "../core/runners/index.js";
-import { defaultsFor, detectStack, initProject, type Detected } from "../core/init.js";
+import {
+  defaultsFor,
+  detectCandidates,
+  detectStack,
+  forSubdir,
+  initProject,
+  type Detected,
+} from "../core/init.js";
+import { normalizeRelative } from "../core/paths.js";
 import { detectActionEnv, envWarning, isSuspiciousEnv, type ActionEnv } from "../core/state.js";
 
 export interface CliIO {
@@ -24,6 +32,8 @@ export interface CliIO {
   isTTY?: boolean;
   /** 대화형 확인(테스트에서 주입) */
   confirm?: (q: string) => Promise<boolean>;
+  /** 대화형 한 줄 입력(테스트에서 주입) */
+  ask?: (q: string) => Promise<string>;
   /**
    * 환경변수(에이전트 감지용). 테스트에서 주입한다. 생략하면 비어 있는 것으로 본다.
    * (하네스 테스트 자체가 Claude Code 안에서 돌 수 있으므로 process.env에 직접 의존하지 않는다)
@@ -80,20 +90,75 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
     .description("harness.yaml과 .harness/를 만든다 (스택 추정 후 확인)")
     .option("--with-claude", "슬래시 커맨드·서브에이전트를 .claude/에 설치")
     .addOption(new Option("--runner <runner>", "러너 지정").choices(["vitest", "pytest"]))
+    .option("--project-root <dir>", "명령을 실행할 하위 폴더(저장소 루트 기준, 예: backend)")
     .option("-y, --yes", "확인 없이 기록")
     .option("--force", "기존 파일 덮어쓰기")
     .addOption(json)
     .action(async (o) => {
       const r = path.resolve(io.cwd);
-      let d: Detected | null = o.runner ? defaultsFor(o.runner, r) : detectStack(r);
+      const tty = io.isTTY ?? process.stdin.isTTY;
+      const label = (x: Detected) =>
+        `${x.projectRoot === "." ? ". (저장소 루트)" : x.projectRoot} — ${x.runner}${x.evidence.length ? ` (근거: ${x.evidence.join(", ")})` : ""}`;
+      let sub = ".";
+      if (o.projectRoot) {
+        const pr = normalizeRelative(o.projectRoot)?.replace(/\/$/, "") || null;
+        if (
+          pr === null ||
+          !fs.existsSync(path.join(r, pr)) ||
+          !fs.statSync(path.join(r, pr)).isDirectory()
+        )
+          throw new HarnessError(
+            `--project-root는 저장소 안에 있는 폴더의 상대경로여야 합니다: ${o.projectRoot}`,
+            ExitCode.USAGE,
+          );
+        sub = pr;
+      }
+      const subAbs = path.join(r, sub);
+      const adapt = (x: Detected | null) =>
+        x && sub !== "."
+          ? forSubdir(
+              x,
+              sub,
+              path
+                .basename(r)
+                .toLowerCase()
+                .replace(/[^a-z0-9-]+/g, "-") || x.name,
+            )
+          : x;
+      let others: Detected[] = [];
+      let d: Detected | null;
+      if (o.runner) d = adapt(defaultsFor(o.runner, subAbs));
+      else if (o.projectRoot) d = adapt(detectStack(subAbs));
+      else {
+        const c = detectCandidates(r);
+        if (c.length <= 1) d = c[0] ?? null;
+        else {
+          const list = c.map((x, i) => `${i + 1}) ${label(x)}`).join("\n  ");
+          if (o.yes) {
+            d = c.find((x) => x.projectRoot === ".") ?? c[0];
+            others = c.filter((x) => x !== d);
+          } else if (!tty && !io.ask) {
+            throw new HarnessError(
+              `스택 후보가 여러 개입니다:\n  ${list}\n--project-root <폴더>로 지정하거나 --yes(저장소 루트 사용)로 다시 실행하세요`,
+              ExitCode.USAGE,
+            );
+          } else {
+            const q = `스택 후보가 여러 개입니다:\n  ${list}\n어느 폴더를 쓸까요? (1-${c.length}) `;
+            const a = (io.ask ? await io.ask(q) : await askLine(q)).trim();
+            const pick = c[Number(a) - 1];
+            if (!pick) throw new HarnessError(`잘못된 선택: ${a || "(빈 값)"}`, ExitCode.USAGE);
+            d = pick;
+          }
+        }
+      }
       if (!d) {
-        if (!o.yes && !(io.isTTY ?? process.stdin.isTTY)) {
+        if (!o.yes && !tty) {
           throw new HarnessError(
             "스택을 추정하지 못했습니다. --runner vitest|pytest를 지정하세요",
             ExitCode.USAGE,
           );
         }
-        d = defaultsFor("vitest", r);
+        d = adapt(defaultsFor("vitest", subAbs))!;
       }
       const summary = [
         `러너: ${d.runner}${d.evidence.length ? ` (근거: ${d.evidence.join(", ")})` : ""}`,
@@ -101,9 +166,9 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
         `lint: ${d.lint || "(없음)"}`,
         `typecheck: ${d.typecheck || "(없음)"}`,
         `tests.dir: ${d.testsDir}`,
+        ...(d.projectRoot !== "." ? [`project.root: ${d.projectRoot} (명령 실행 위치)`] : []),
       ].join("\n  ");
       if (!o.yes) {
-        const tty = io.isTTY ?? process.stdin.isTTY;
         if (!tty && !io.confirm) {
           throw new HarnessError(
             `추정한 설정:\n  ${summary}\n확인 후 --yes로 다시 실행하세요(또는 --runner로 지정)`,
@@ -119,8 +184,15 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
         }
       }
       const res = initProject(r, d, { withClaude: o.withClaude, force: o.force });
-      emit(!!o.json, { detected: d, ...res }, () =>
+      emit(!!o.json, { detected: d, otherCandidates: others, ...res }, () =>
         [
+          ...(others.length
+            ? [
+                `${d.projectRoot === "." ? "저장소 루트" : d.projectRoot} 설정을 사용했습니다. 다른 후보(필요하면 --project-root로 다시 실행):`,
+                ...others.map((x) => `  - ${label(x)}`),
+                "",
+              ]
+            : []),
           res.configWritten ? `✔ ${CONFIG_FILE} 작성` : `- ${CONFIG_FILE}이 이미 있어 건너뜀`,
           res.indexCreated ? "✔ .harness/ 생성" : "- .harness/ 이미 있음",
           ...res.claudeFiles.map((f) => `✔ ${f}`),
@@ -349,6 +421,15 @@ async function askYesNo(q: string, defaultYes = true): Promise<boolean> {
   try {
     const a = (await rl.question(q)).trim().toLowerCase();
     return (defaultYes && a === "") || a === "y" || a === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
+async function askLine(q: string): Promise<string> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await rl.question(q);
   } finally {
     rl.close();
   }
