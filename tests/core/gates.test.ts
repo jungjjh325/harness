@@ -9,6 +9,7 @@ import { createRunner } from "../../src/core/runners/index.js";
 import { readLock } from "../../src/core/lock.js";
 import { featureFile } from "../../src/core/paths.js";
 import fs from "node:fs";
+import { ExitCode } from "../../src/core/errors.js";
 
 const SPEC = VALID_SPEC.replace("틀린 비밀번호는 거부한다", "음수도 더한다");
 const DESIGN = "# 설계\n## 구조\n## 모듈\n## 인터페이스\n## 데이터 모델\n## 에러 처리\n## 의존성\n";
@@ -84,6 +85,19 @@ describe("gates", () => {
     expect(u.phase).toBe("tests_review");
     expect(u.approvals.tests).toBeNull();
     expect(readLock(ctx.root, id)).toBeNull();
+  });
+
+  it("tests 단계에서는 unlock tests를 거부하고 단계를 바꾸지 않는다", () => {
+    const { ctx, id } = setup();
+    moveTo(ctx, id, ["design", "design_review"]);
+    approve(ctx, "design");
+    expect(readState(ctx.root, id).phase).toBe("tests");
+    expect(() => unlockTests(ctx, "x")).toThrow(
+      expect.objectContaining({ exitCode: ExitCode.USAGE }),
+    );
+    const s = readState(ctx.root, id);
+    expect(s.phase).toBe("tests");
+    expect(fs.existsSync(featureFile(ctx.root, id, "tests.feedback.md"))).toBe(false);
   });
 
   it("검증 오류가 있으면 approve tests를 거부한다", () => {
