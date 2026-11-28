@@ -5,6 +5,7 @@ import { execCommand, writeRawLog, commentsAbove } from "./exec.js";
 import { extractAcIds } from "../spec.js";
 import type { DeclaredTest } from "../trace.js";
 import { repoPathFromWorkdir } from "../paths.js";
+import { stripRoot } from "./pytest.js";
 
 const TEST_CALL_RE = /\b(?:it|test)(?:\.\w+)*\s*\(\s*(["'`])((?:\\.|(?!\1).)*)\1/;
 
@@ -125,7 +126,9 @@ export class VitestRunner implements Runner {
       const file = toRelative(opts.cwd, f.name);
       if (filter && !filter.has(file)) continue;
       if (f.assertionResults.length === 0 && f.status === "failed") {
-        errors.push(`${file}: 테스트 파일을 실행할 수 없습니다: ${firstLine(f.message)}`);
+        errors.push(
+          `${file}: 테스트 파일을 실행할 수 없습니다: ${stripRoot(firstLine(f.message), opts.cwd)}`,
+        );
         continue;
       }
       if (!declaredCache.has(file)) {

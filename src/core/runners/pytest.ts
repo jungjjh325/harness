@@ -15,6 +15,36 @@ export function junitPathFromCommand(command: string): string | null {
   return m ? (m[2] ?? m[3] ?? m[4]) : null;
 }
 
+/**
+ * 오류 한 줄 요약: 첫 줄(collection failure 등)에 마지막 `E   ...` 줄(실제 원인)을 붙인다.
+ * 저장소 절대경로는 지운다(상태 파일에 절대경로를 남기지 않는다).
+ */
+export function summarizeError(message: string, rootAbs?: string): string {
+  const lines = message.split("\n");
+  const first = lines.find((l) => l.trim())?.trim() ?? "(메시지 없음)";
+  const eLines = lines.filter((l) => /^E\s/.test(l)).map((l) => l.replace(/^E\s+/, "").trim());
+  const last = eLines.filter(Boolean).at(-1);
+  let out = !last || first.includes(last) ? first : `${first}: ${last}`;
+  if (last && /SyntaxError/.test(last)) {
+    const loc = eLines.map((l) => /File "([^"]+)", line (\d+)/.exec(l)).find(Boolean);
+    if (loc) out += ` (${loc[1]}:${loc[2]})`;
+  }
+  return stripRoot(out, rootAbs);
+}
+
+export function stripRoot(s: string, rootAbs?: string): string {
+  if (!rootAbs) return s;
+  let out = s;
+  const roots = new Set([rootAbs]);
+  try {
+    roots.add(fs.realpathSync(rootAbs));
+  } catch {
+    /* 그대로 */
+  }
+  for (const r of roots) out = out.split(r + path.sep).join("");
+  return out;
+}
+
 export class PytestRunner implements Runner {
   readonly name = "pytest";
   constructor(private readonly command: string) {}
@@ -122,7 +152,7 @@ export class PytestRunner implements Runner {
       if (filter && !filter.has(file)) continue;
       if (c.outcome === "error") {
         errors.push(
-          `${file}::${c.name}: 실행 오류(수집/설정 실패): ${(c.message ?? "").split("\n")[0]}`,
+          `${file}::${c.name}: 실행 오류(수집/설정 실패): ${summarizeError(c.message ?? "", opts.cwd)}`,
         );
         continue;
       }

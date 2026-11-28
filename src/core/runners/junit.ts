@@ -26,6 +26,15 @@ function attrs(s: string): Record<string, string> {
   return out;
 }
 
+const MAX_MESSAGE = 2000;
+const HEAD = 600;
+
+/** 길면 앞부분과 끝부분을 함께 남긴다(pytest traceback의 원인 줄은 끝에 있다) */
+export function clipMessage(s: string, max = MAX_MESSAGE): string {
+  if (s.length <= max) return s;
+  return `${s.slice(0, HEAD)}\n…(중략)…\n${s.slice(-(max - HEAD))}`;
+}
+
 export function parseJUnit(xml: string): JUnitCase[] {
   const cases: JUnitCase[] = [];
   const re = /<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g;
@@ -46,7 +55,7 @@ export function parseJUnit(xml: string): JUnitCase[] {
       ...(a.file ? { file: a.file } : {}),
       ...(a.line ? { line: Number(a.line) } : {}),
       outcome,
-      ...(message ? { message: message.slice(0, 2000) } : {}),
+      ...(message ? { message: clipMessage(message) } : {}),
     });
   }
   return cases;

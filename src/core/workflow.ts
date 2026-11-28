@@ -15,6 +15,7 @@ import { execCommand, writeRawLog } from "./runners/exec.js";
 import { parseReview } from "./review.js";
 import { renderReport, type CommandCheck, type VerifyReport } from "./report.js";
 import { buildTraceMatrix } from "./trace.js";
+import { errorHints } from "./hints.js";
 
 /*
  * AI/누구나 쓸 수 있는 동작(status, new, check, advance, test, verify, record_questions).
@@ -281,6 +282,7 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
         return fail("테스트가 실행되지 못했습니다(오류). 테스트를 고치세요", [
           ...c.issues,
           ...red.issues,
+          ...errorHints(result.errors, implFiles(c.tasks!)),
         ]);
       return go("tests_review", [...c.issues, ...red.issues], "advance (red 확인)");
     }
@@ -320,6 +322,11 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
     default:
       return fail(`${from} 단계에서는 advance할 수 없습니다`);
   }
+}
+
+/** tasks.md의 모든 작업 files(구현 파일) */
+function implFiles(doc: { tasks: { files: string[] }[] }): string[] {
+  return [...new Set(doc.tasks.flatMap((t) => t.files))];
 }
 
 function rel(featureId: string, name: string): string {
@@ -411,7 +418,7 @@ export async function runTests(
       attempt: null,
       taskPassed: null,
       result,
-      issues: red.issues,
+      issues: [...red.issues, ...errorHints(result.errors, implFiles(design.tasks))],
       message: !red.ok
         ? "실행 오류: 테스트를 고치세요"
         : red.issues.length
@@ -532,6 +539,7 @@ export async function runTests(
   writeState(ctx.root, state);
   return {
     ...base,
+    issues: errorHints(result.errors, implFiles(design.tasks)),
     ok: taskPassed,
     phase: state.phase,
     task: task.id,

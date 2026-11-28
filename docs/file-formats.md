@@ -91,6 +91,18 @@ tests:
 - `harness init`은 루트와 바로 아래 폴더에서 스택 근거 파일을 찾는다. 후보가 둘 이상이면 대화형에서는 고르게 하고, `--yes`면 루트를 쓰고 다른 후보를 출력한다. TTY가 아니고 `--yes`도 없으면 후보를 보여 주고 중단한다. `--project-root <dir>`로 직접 지정할 수 있다.
 - 새 pytest 기본 명령에는 `-o junit_family=xunit1`(결과에 `file` 속성 포함)이 들어간다.
 
+- 실행 오류(수집 실패 등) 요약: pytest는 첫 줄에 traceback의 마지막 `E   ...` 줄(실제 원인)을 붙여 보여 준다. JUnit 메시지가 2000자를 넘으면 앞부분과 끝부분을 함께 남긴다. 저장소 절대경로는 지운다.
+- 원인별 안내(`issues`, severity `warning`, `안내:`로 시작): `harness test`·`advance`에서 실행 오류가 나면 붙는다. 판정은 그대로(error, advance 거부).
+
+  | 원인 | 안내 |
+  |---|---|
+  | `ModuleNotFoundError`, 모듈이 `tasks.md`의 `files`와 대응 | design.md 인터페이스대로 빈 stub(`raise NotImplementedError`) 작성 |
+  | `ModuleNotFoundError`, 대응 없음 | 패키지 설치, `pythonpath` / `project.root` 확인 |
+  | `ImportError: cannot import name` | 해당 모듈에 그 이름의 stub 추가 |
+  | `failed on setup` | fixture에서 난 예외. 호출을 테스트 함수 안으로 |
+  | `SyntaxError` | 표시된 파일의 구문 수정 |
+  | vitest `Cannot find module` / `Failed to resolve import` | 빈 stub(`throw new Error("not implemented")`) 작성 |
+
 - 하네스는 이 문자열을 **그대로** 쉘로 실행한다. 다른 문자열(파일 목록 등)을 이어 붙이지 않는다. 특정 파일만 보고 싶을 때는 전체를 실행한 뒤 결과를 걸러낸다.
 - 오류는 줄 번호와 함께 보고한다.
 

@@ -10,3 +10,4 @@
 - 결정: D1 기록+경고(+에이전트 변수·TTY면 계속할지 확인), D2 env 필드 추가, D3 project.root 추가, D4 stub 명령 안 만듦.
 - M7-1 완료: 사람 전용 명령 실행 환경 기록·경고, node 형태 권한 규칙, README 주의.
 - M7-2 완료: project.root(하위 폴더 대상), init --project-root·후보 감지, pytest xunit1 기본.
+- M7-3 완료: 수집 오류 원인 표시(E 줄, 앞+끝 보존)와 원인별 안내.
