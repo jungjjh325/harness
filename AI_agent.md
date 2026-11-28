@@ -481,3 +481,4 @@ interface Runner {
 - **추가 개발 의존성**: `typescript-eslint`, `@eslint/js`(eslint로 TS를 검사하는 데 필요), `@types/node`(tsc 타입). 런타임 의존성은 7장 목록 그대로.
 - **`project.root`**(M7-2): `harness.yaml`의 `project.root`(선택, 기본 `.`). `commands.*`는 그 폴더에서 실행하고, 명령 안의 리포트 경로도 그 폴더 기준(합친 결과가 저장소 안이면 `..` 허용). `tests.dir`·`test_files`·잠금·결과의 `file`·로그·`.harness/`는 저장소 루트 기준. `RunOptions`에 `workdir` 추가. pytest 결과 파일은 `project.root` 안에서만 찾는다. `init --project-root`, 하위 폴더 후보 감지, pytest 기본 명령에 `-o junit_family=xunit1`.
 - **수집 오류 안내**(M7-3): JUnit 메시지는 길면 앞+끝을 보존. pytest 오류 요약에 마지막 `E` 줄 포함. 실행 오류의 원인별 안내를 `test`·`advance`의 `issues`(warning, `안내:`)에 추가. 판정은 그대로.
+- **design.md 본문 검사**(M7-4, 경고만): 필수 섹션 본문이 비면 경고(코드 블록 속 `##` 무시, `###` 본문 인정, HTML 주석 제외), `tasks.md`의 `files`가 design.md에 언급되지 않으면 경고.

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { featureFile, resolveInside, normalizeRelative } from "./paths.js";
 import { readTextIfExists } from "./fsutil.js";
 import { parseSpec, type Spec } from "./spec.js";
@@ -29,6 +30,56 @@ const DESIGN_SECTIONS: [string, RegExp][] = [
   ["의존성", /의존|dependenc/i],
 ];
 
+export interface DesignSection {
+  title: string;
+  line: number;
+  /** 본문 줄 수(빈 줄, 제목 줄, HTML 주석 제외. ### 하위 섹션 본문 포함) */
+  bodyLines: number;
+}
+
+/** design.md의 `## ` 섹션을 나눈다. 코드 블록 안의 `## `는 헤딩으로 보지 않는다. */
+export function parseDesignSections(text: string): DesignSection[] {
+  const out: DesignSection[] = [];
+  let fence: string | null = null;
+  let inComment = false;
+  let cur: DesignSection | null = null;
+  text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .forEach((raw, i) => {
+      let line = raw.trim();
+      // 코드 블록: 안의 내용은 모두 본문(## 포함)
+      const fm = /^(`{3,}|~{3,})/.exec(line);
+      if (fence || fm) {
+        if (!fence) fence = fm![1];
+        else if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length) fence = null;
+        if (cur) cur.bodyLines++;
+        return;
+      }
+      // HTML 주석은 본문으로 치지 않는다(여러 줄 주석 포함)
+      if (inComment) {
+        const end = line.indexOf("-->");
+        if (end < 0) return;
+        inComment = false;
+        line = line.slice(end + 3);
+      }
+      line = line.replace(/<!--[\s\S]*?-->/g, "");
+      const open = line.indexOf("<!--");
+      if (open >= 0) {
+        inComment = true;
+        line = line.slice(0, open);
+      }
+      line = line.trim();
+      if (/^##\s/.test(raw)) {
+        cur = { title: raw.replace(/^##\s+/, "").trim(), line: i + 1, bodyLines: 0 };
+        out.push(cur);
+        return;
+      }
+      if (cur && line && !/^#{1,6}\s/.test(line)) cur.bodyLines++;
+    });
+  return out;
+}
+
 function rel(featureId: string, name: string): string {
   return `.harness/features/${featureId}/${name}`;
 }
@@ -58,16 +109,21 @@ export function checkDesign(root: string, featureId: string, config: Config): Ch
       message: "design.md가 없거나 비어 있습니다",
     });
   } else {
-    const headings = design
-      .split("\n")
-      .filter((l) => /^##\s/.test(l))
-      .join("\n");
+    const sections = parseDesignSections(design);
     for (const [name, re] of DESIGN_SECTIONS) {
-      if (!re.test(headings)) {
+      const matched = sections.filter((sec) => re.test(sec.title));
+      if (!matched.length) {
         issues.push({
           severity: "warning",
           file: designFile,
           message: `design.md에 '${name}' 섹션(## 헤딩)이 없습니다`,
+        });
+      } else if (matched.every((sec) => sec.bodyLines === 0)) {
+        issues.push({
+          severity: "warning",
+          file: designFile,
+          line: matched[0].line,
+          message: `design.md의 '${name}' 섹션이 비어 있습니다(해당 없으면 '해당 없음'이라고 한 줄 적으세요)`,
         });
       }
     }
@@ -88,6 +144,23 @@ export function checkDesign(root: string, featureId: string, config: Config): Ch
         file: tasksFile,
         message: `test_files가 tests.dir(${testsDir}) 밖에 있습니다: ${f}`,
       });
+    }
+  }
+  if (design?.trim()) {
+    const seen = new Set<string>();
+    for (const t of doc.tasks) {
+      for (const f of t.files) {
+        if (seen.has(f)) continue;
+        seen.add(f);
+        if (!design.includes(f) && !design.includes(path.posix.basename(f))) {
+          issues.push({
+            severity: "warning",
+            file: tasksFile,
+            line: t.line,
+            message: `${t.id}의 files '${f}'이(가) design.md 어디에도 언급되지 않았습니다`,
+          });
+        }
+      }
     }
   }
   let trace: TraceMatrix | undefined;

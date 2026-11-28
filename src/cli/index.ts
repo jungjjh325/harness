@@ -186,7 +186,7 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
       const res = initProject(r, d, { withClaude: o.withClaude, force: o.force });
       emit(!!o.json, { detected: d, otherCandidates: others, ...res }, () =>
         [
-          ...(others.length
+          ...(others.length && res.configWritten
             ? [
                 `${d.projectRoot === "." ? "저장소 루트" : d.projectRoot} 설정을 사용했습니다. 다른 후보(필요하면 --project-root로 다시 실행):`,
                 ...others.map((x) => `  - ${label(x)}`),

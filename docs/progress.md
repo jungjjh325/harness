@@ -11,3 +11,5 @@
 - M7-1 완료: 사람 전용 명령 실행 환경 기록·경고, node 형태 권한 규칙, README 주의.
 - M7-2 완료: project.root(하위 폴더 대상), init --project-root·후보 감지, pytest xunit1 기본.
 - M7-3 완료: 수집 오류 원인 표시(E 줄, 앞+끝 보존)와 원인별 안내.
+- M7-4 완료: design.md 빈 섹션·미언급 파일 경고.
+- 남은 확인: AI-DIARY에서 `project.root: backend`로 바꿔 `status`, `check tests`, 잠금 유지 확인(사용자 저장소 필요). 다른 에이전트 변수(Codex 등)는 실제 변수명 확인 후 `AGENT_ENV_VARS`에 추가.
