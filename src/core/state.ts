@@ -19,7 +19,69 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number];
 export type Actor = "user" | "ai";
 
-const Approval = z.object({ at: z.string(), by: z.literal("user") }).nullable();
+/**
+ * 사람 전용 명령(approve/reject/unlock/resume)이 실행된 환경.
+ * 차단 장치가 아니라 흔적 남기기다(TTY 여부·환경변수는 꾸며낼 수 있다).
+ * agents에는 감지된 환경변수의 **이름만** 담는다(값은 저장하지 않는다).
+ */
+export const ActionEnvSchema = z.object({ tty: z.boolean(), agents: z.array(z.string()) });
+export type ActionEnv = z.infer<typeof ActionEnvSchema>;
+
+/** 에이전트 실행 환경을 알려 주는 환경변수 이름. 실제 변수명을 확인한 것만 추가한다. */
+export const AGENT_ENV_VARS = ["CLAUDECODE"] as const;
+
+export function detectActionEnv(env: Record<string, string | undefined>, tty: boolean): ActionEnv {
+  return { tty, agents: AGENT_ENV_VARS.filter((n) => !!env[n]) };
+}
+
+/** 경고가 필요한 환경인가: 에이전트 변수가 있거나 TTY가 없다 */
+export function isSuspiciousEnv(env: ActionEnv | undefined): env is ActionEnv {
+  return !!env && (env.agents.length > 0 || !env.tty);
+}
+
+export function describeEnv(env: ActionEnv): string {
+  return [...env.agents, ...(env.tty ? [] : ["TTY 없음"])].join(", ");
+}
+
+/** 예: "⚠ design 승인이 에이전트 환경에서 실행됨(CLAUDECODE, TTY 없음). 직접 승인한 것이 맞는지 확인하세요." */
+export function envWarning(label: string, env: ActionEnv): string {
+  const verb = /승인$/.test(label) ? "승인한" : "실행한";
+  return `⚠ ${label}${subjectParticle(label)} 에이전트 환경에서 실행됨(${describeEnv(env)}). 직접 ${verb} 것이 맞는지 확인하세요.`;
+}
+
+/** 주격 조사: 받침이 있으면 "이", 없으면 "가" (끝의 괄호는 무시) */
+function subjectParticle(word: string): string {
+  const ch = word.replace(/\s*\([^)]*\)$/, "").slice(-1);
+  const code = ch.charCodeAt(0) - 0xac00;
+  if (code < 0 || code > 11171) return "이";
+  return code % 28 ? "이" : "가";
+}
+
+/** history의 note에서 사람 전용 명령 이름을 읽는다 */
+export function humanActionLabel(note: string | undefined): string | null {
+  if (!note) return null;
+  let m = /^approve (design|tests)\b/.exec(note);
+  if (m) return `${m[1]} 승인`;
+  m = /^reject (design|tests)\b/.exec(note);
+  if (m) return `${m[1]} 반려`;
+  if (/^unlock tests\b/.test(note)) return "테스트 잠금 해제";
+  if (/^resume\b/.test(note)) return "재개(resume)";
+  return null;
+}
+
+/** history에 남은 사람 전용 명령 중 경고가 필요한 것(unlock으로 approvals가 지워져도 남는다) */
+export function envWarnings(state: State): string[] {
+  const out: string[] = [];
+  for (const h of state.history) {
+    const label = humanActionLabel(h.note);
+    if (label && isSuspiciousEnv(h.env)) out.push(`${h.at} ${envWarning(label, h.env)}`);
+  }
+  return out;
+}
+
+const Approval = z
+  .object({ at: z.string(), by: z.literal("user"), env: ActionEnvSchema.optional() })
+  .nullable();
 
 export const StateSchema = z
   .object({
@@ -50,6 +112,7 @@ export const StateSchema = z
         to: z.enum(PHASES),
         actor: z.enum(["user", "ai"]),
         note: z.string().optional(),
+        env: ActionEnvSchema.optional(),
       }),
     ),
   })

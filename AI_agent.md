@@ -476,5 +476,6 @@ interface Runner {
 - **resume**: build/verify로 돌아갈 때 잠금 불일치·테스트 변경 요청이 남아 있으면 거부. 재개 시 현재 작업 시도 횟수와 리뷰 되돌림 횟수를 0으로.
 - **verify 결과**: `done | needs_review | back_to_build | blocked`. 테스트/린트/타입체크/추적 실패도 build로 되돌리며 되돌림 횟수에 포함.
 - **`harness test --note`**: 시도별 원인 가설을 `attempts/<T-ID>.md`에 기록(AI가 `.harness/`를 직접 수정하지 않도록).
-- **`init --with-claude`**: `.claude/settings.json`의 `permissions.ask`에 approve/reject/unlock/resume을 병합 → AI가 터미널로 실행하려 해도 사람 확인 창이 뜬다.
+- **`init --with-claude`**: `.claude/settings.json`의 `permissions.ask`에 approve/reject/unlock/resume을 병합(`harness`, `npx harness`, `node …dist/cli/index.js` 형태). 명령 글자 비교라 등록된 형태에만 걸리고 다른 에이전트에는 적용되지 않는다(보안 경계 아님).
+- **사람 전용 명령 실행 환경 기록**(M7-1): `state.json`의 `approvals.*`와 `history[]`에 선택 필드 `env: { tty, agents }`. `agents`는 감지된 환경변수 이름만(현재 `CLAUDECODE`). 에이전트 변수가 있거나 TTY가 없으면 실행 결과·`status`·`report.md`에 경고. 에이전트 변수 + TTY이면 계속할지 묻는다. 차단이 아니라 흔적 남기기.
 - **추가 개발 의존성**: `typescript-eslint`, `@eslint/js`(eslint로 TS를 검사하는 데 필요), `@types/node`(tsc 타입). 런타임 의존성은 7장 목록 그대로.

@@ -4,7 +4,7 @@ import { featureFile, toPosixRelative } from "./paths.js";
 import { readTextIfExists, writeFileAtomic, type Clock } from "./fsutil.js";
 import { configExists, loadConfig, type Config } from "./config.js";
 import { isInitialized, readIndex, requireActive, createFeature } from "./feature.js";
-import { writeState, type State } from "./state.js";
+import { envWarnings, writeState, type State } from "./state.js";
 import { transition } from "./transitions.js";
 import { checkDesign, checkSpec, checkTests, type CheckKind, type CheckResult } from "./checks.js";
 import { evaluateRed } from "./gates.js";
@@ -58,6 +58,8 @@ export interface StatusResult {
   } | null;
   verify: { reviewRounds: number; maxReviewRounds: number; expectedReviewRound: number } | null;
   testChangeRequested: boolean;
+  /** 사람 전용 명령이 에이전트 환경(또는 TTY 없음)에서 실행된 기록 */
+  warnings: string[];
   next: NextStep;
 }
 
@@ -70,6 +72,7 @@ export function status(ctx: Ctx): StatusResult {
     build: null,
     verify: null,
     testChangeRequested: false,
+    warnings: [] as string[],
   };
   if (!isInitialized(ctx.root) || !configExists(ctx.root)) {
     return {
@@ -119,6 +122,7 @@ export function status(ctx: Ctx): StatusResult {
     build,
     verify,
     testChangeRequested: tcr,
+    warnings: envWarnings(state),
     next: nextStep(state, build, verify, tcr),
   };
 }
@@ -751,6 +755,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
     traceIssues,
     review: { expectedRound, found, findings },
     reviewRounds: { used: state.verify.reviewRounds, max: config.verify.maxReviewRounds },
+    approvalWarnings: envWarnings(state),
   };
   writeFileAtomic(featureFile(ctx.root, fid, "report.md"), renderReport(report));
   return report;

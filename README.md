@@ -70,7 +70,9 @@ harness init --with-claude
 - `harness.yaml` — 러너와 하네스가 실행해도 되는 명령
 - `.harness/` — 상태 저장소
 - `.claude/commands/h-*.md`, `.claude/agents/h-*.md` — 슬래시 커맨드와 서브에이전트
-- `.claude/settings.json` — 사람 전용 명령(approve 등)을 AI가 실행하려 하면 **반드시 사람에게 묻도록** 하는 권한 규칙
+- `.claude/settings.json` — 사람 전용 명령(approve 등)을 Claude Code가 실행하려 하면 사람에게 묻도록 하는 권한 규칙(아래 주의 참고)
+
+> Claude Code 세션 **도중에** `harness init --with-claude`를 실행했다면 **세션을 다시 시작**해야 슬래시 커맨드·서브에이전트와 권한 규칙이 적용된다.
 
 ```bash
 git add -A && git commit -qm "harness init"
@@ -94,7 +96,13 @@ harness new "calc에 나눗셈 divide 추가. 0으로 나누면 에러"
 | `/h-build` | 작업마다 구현 → `harness test` → 실패 로그 보고 수정 → 통과 시 커밋. 최대 3회 실패하면 멈추고 보고 | 보고가 오면 확인 후 `harness resume` |
 | `/h-verify` | 전체 테스트·린트·타입체크·추적 검사 → **별도 서브에이전트**가 spec+diff만 보고 교차 리뷰 → `report.md` | 최종 diff 확인 |
 
-> approve/reject/unlock/resume은 **사람 전용**이다. MCP 도구나 슬래시 커맨드에는 없고, AI가 터미널로 실행하려 해도 권한 확인 창이 뜬다. 폰·태블릿에서는 이 확인 창에서 직접 허락하는 방식으로 승인할 수 있다.
+> approve/reject/unlock/resume은 **사람 전용**이다. MCP 도구나 슬래시 커맨드에는 없다.
+>
+> **권한 확인 창은 보안 경계가 아니다.** `.claude/settings.json`의 `permissions.ask`는 등록된 명령 **글자 형태**(`harness approve …`, `npx harness approve …`, `node …dist/cli/index.js approve …`)에만 걸린다. 다른 형태로 부르면(셸 스크립트로 감싸기 등) 걸리지 않고, Claude Code가 아닌 에이전트(Codex 등)에는 아예 적용되지 않는다.
+>
+> 그래서 하네스는 이 명령들이 실행된 **환경을 기록**한다. `CLAUDECODE` 환경변수가 있거나 TTY가 없으면 `state.json`에 남기고, 실행 결과·`harness status`·`report.md`에 `⚠ design 승인이 에이전트 환경에서 실행됨(...)` 경고를 띄운다. 터미널(TTY)에서 실행했는데 `CLAUDECODE`가 보이면 계속할지 한 번 더 묻는다. 이것도 차단 장치가 아니라 **흔적 남기기**다(TTY 여부·환경변수는 꾸며낼 수 있다). 폰·태블릿·클라우드 세션에서는 확인 창에서 직접 허락하는 방식으로 승인할 수 있고, 이때도 경고가 남으니 본인이 한 승인인지 확인하면 된다.
+>
+> **설치 직후 확인법**: 버려도 되는 연습 피처를 하나 만들어 `design_review`까지 진행한 뒤, AI에게 "`harness approve design` 실행해 줘"라고 시켜 본다. 확인 창이 뜨면 **거절**한다. 확인 창 없이 실행됐다면 규칙이 적용되지 않은 것이다(세션 재시작, 명령 형태 확인).
 
 ### 4. 언제든 상태 확인
 

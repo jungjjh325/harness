@@ -3,7 +3,7 @@ import { ExitCode, HarnessError, type Issue } from "./errors.js";
 import { featureFile } from "./paths.js";
 import { readTextIfExists, writeFileAtomic, type Clock } from "./fsutil.js";
 import { requireActive } from "./feature.js";
-import { writeState, type State } from "./state.js";
+import { writeState, type ActionEnv, type State } from "./state.js";
 import { transition } from "./transitions.js";
 import { checkDesign, checkTests } from "./checks.js";
 import {
@@ -30,7 +30,11 @@ export interface GateContext {
   config: Config;
   runner: Runner;
   clock: Clock;
+  /** 명령 실행 환경(CLI가 감지해서 넘긴다). 있으면 approvals·history에 남긴다 */
+  env?: ActionEnv;
 }
+
+const envOf = (ctx: GateContext) => (ctx.env ? { env: structuredClone(ctx.env) } : {});
 
 function requirePhase(state: State, gate: Gate): void {
   if (state.phase !== GATE_PHASE[gate]) {
@@ -53,8 +57,13 @@ export function approve(ctx: GateContext, gate: Gate): { state: State; issues: I
         ExitCode.VALIDATION,
         c.issues,
       );
-    state = transition(state, "tests", { actor: "user", clock: ctx.clock, note: "approve design" });
-    state.approvals.design = { at, by: "user" };
+    state = transition(state, "tests", {
+      actor: "user",
+      clock: ctx.clock,
+      note: "approve design",
+      ...envOf(ctx),
+    });
+    state.approvals.design = { at, by: "user", ...envOf(ctx) };
     writeState(ctx.root, state);
     return { state, issues: c.issues };
   }
@@ -71,8 +80,9 @@ export function approve(ctx: GateContext, gate: Gate): { state: State; issues: I
     actor: "user",
     clock: ctx.clock,
     note: "approve tests (테스트 잠금)",
+    ...envOf(ctx),
   });
-  state.approvals.tests = { at, by: "user" };
+  state.approvals.tests = { at, by: "user", ...envOf(ctx) };
   state.build.currentTask =
     c.tasks!.tasks.find((t) => !state.build.completed.includes(t.id))?.id ?? null;
   writeState(ctx.root, state);
@@ -102,6 +112,7 @@ export function reject(ctx: GateContext, gate: Gate, reason: string): State {
     actor: "user",
     clock: ctx.clock,
     note: `reject ${gate}: ${reason.trim()}`,
+    ...envOf(ctx),
   });
   writeState(ctx.root, state);
   return state;
@@ -117,6 +128,7 @@ export function unlockTests(ctx: GateContext, reason: string): State {
     actor: "user",
     clock: ctx.clock,
     note: `unlock tests: ${reason.trim()}`,
+    ...envOf(ctx),
   });
   state.approvals.tests = null;
   appendFeedback(
@@ -156,7 +168,12 @@ export function resume(ctx: GateContext): State {
       );
     }
   }
-  state = transition(state, target, { actor: "user", clock: ctx.clock, note: "resume" });
+  state = transition(state, target, {
+    actor: "user",
+    clock: ctx.clock,
+    note: "resume",
+    ...envOf(ctx),
+  });
   // 사람이 확인했으므로 시도 예산을 새로 준다
   if (state.build.currentTask) state.build.attempts[state.build.currentTask] = 0;
   state.verify.reviewRounds = 0;

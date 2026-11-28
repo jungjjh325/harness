@@ -5,3 +5,7 @@
 - CLI만으로 퀵스타트 흐름(examples/calculator, divide 피처) 끝까지 통과 확인함.
 - 미결: 라이선스, npm 배포 여부, test_files만으로 소유 판별이 충분한지(시연 후 확정).
 - 다음: GitHub 원격 저장소 연결 후 push, M4 시연.
+
+## M7 (AI-DIARY 적용 이슈 수정, 지시서 harness-fix-plan.md)
+- 결정: D1 기록+경고(+에이전트 변수·TTY면 계속할지 확인), D2 env 필드 추가, D3 project.root 추가, D4 stub 명령 안 만듦.
+- M7-1 완료: 사람 전용 명령 실행 환경 기록·경고, node 형태 권한 규칙, README 주의.

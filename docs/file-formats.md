@@ -83,12 +83,21 @@ implementer: claude-code
   "featureId": "F-001-user-login",
   "phase": "build",
   "blocked": null,
-  "approvals": { "design": { "at": "...", "by": "user" }, "tests": { "at": "...", "by": "user" } },
+  "approvals": {
+    "design": { "at": "...", "by": "user", "env": { "tty": false, "agents": ["CLAUDECODE"] } },
+    "tests": { "at": "...", "by": "user" }
+  },
   "build": { "currentTask": "T-002", "attempts": { "T-001": 2, "T-002": 0 }, "completed": ["T-001"] },
   "verify": { "reviewRounds": 0 },
-  "history": [{ "at": "...", "from": "tests_review", "to": "build", "actor": "user", "note": "approve tests (테스트 잠금)" }]
+  "history": [{ "at": "...", "from": "tests_review", "to": "build", "actor": "user", "note": "approve tests (테스트 잠금)", "env": { "tty": true, "agents": [] } }]
 }
 ```
+
+- `env`(선택): 사람 전용 명령(approve/reject/unlock/resume)이 실행된 환경. `approvals.*`와 해당 `history` 항목에 남는다. 없는 기존 파일도 그대로 읽힌다.
+  - `tty`: 표준 입력이 터미널이었는지.
+  - `agents`: 감지된 에이전트 환경변수 **이름**(값은 저장하지 않음). 현재 목록은 `CLAUDECODE`뿐(`src/core/state.ts`의 `AGENT_ENV_VARS`).
+  - `agents`가 비어 있지 않거나 `tty`가 `false`면 실행 결과·`status`(`warnings`)·`report.md`에 경고. `unlock`으로 `approvals.tests`가 지워져도 `history`에 남아 경고가 계속 보인다.
+  - 차단 장치가 아니라 기록이다. `agents`가 있고 TTY이면 CLI가 계속할지 한 번 묻는다(거절 시 종료 코드 1).
 
 - `phase`: `new | spec | design | design_review | tests | tests_review | build | verify | done | blocked`
 - `blocked`: `phase`가 `blocked`일 때만 `{ "reason": "...", "resumePhase": "<단계>", "at": "..." }`, 아니면 `null`.
