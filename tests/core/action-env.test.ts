@@ -264,3 +264,97 @@ describe("권한 규칙 템플릿", () => {
     );
   });
 });
+
+/**
+ * Claude Code 권한 규칙 매칭의 **근사치**. 실제 매처와 똑같지 않다(공백·따옴표·복합 명령 처리 등).
+ * - `prefix:*` → 그 접두어로 시작(뒤는 끝 또는 공백)
+ * - 그 밖의 `*` → 아무 글자(빈 문자열 포함), 전체 일치
+ */
+function ruleMatches(rule: string, tool: "Bash" | "PowerShell", command: string): boolean {
+  const m = /^(\w+)\((.*)\)$/.exec(rule);
+  if (!m || m[1] !== tool) return false;
+  const pat = m[2];
+  const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  if (pat.endsWith(":*"))
+    return new RegExp(`^${esc(pat.slice(0, -2))}(\\s.*)?$`, "s").test(command);
+  return new RegExp(`^${pat.split("*").map(esc).join(".*")}$`, "s").test(command);
+}
+
+describe("권한 규칙: 우회 형태도 걸린다(근사 매칭)", () => {
+  const ask = JSON.parse(fs.readFileSync(path.join(TEMPLATES_DIR, "claude/settings.json"), "utf8"))
+    .permissions.ask as string[];
+  const asks = (tool: "Bash" | "PowerShell", cmd: string) =>
+    ask.some((r) => ruleMatches(r, tool, cmd));
+
+  const forms = (c: string) => [
+    `harness ${c}`,
+    `npx harness ${c}`,
+    `node dist/cli/index.js ${c}`,
+    `node .\\dist\\cli\\index.js ${c}`,
+    `node "/a b/dist/cli/index.js" ${c}`,
+    `node "C:\\Users\\me\\harness\\dist\\cli\\index.js" ${c}`,
+    `npm exec harness ${c}`,
+    `npm exec -- harness ${c}`,
+    `npx --yes harness ${c}`,
+    `cmd /c harness ${c}`,
+    `harness.cmd ${c}`,
+    `harness.ps1 ${c}`,
+    `./node_modules/.bin/harness ${c}`,
+    `bash -c "harness ${c}"`,
+  ];
+  const cases = [
+    ["approve", "approve design"],
+    ["reject", 'reject design --reason "x"'],
+    ["unlock", 'unlock tests --reason "x"'],
+    ["resume", "resume"],
+  ] as const;
+
+  for (const tool of ["Bash", "PowerShell"] as const) {
+    for (const [name, args] of cases) {
+      it.each(forms(args))(`${tool} ${name}: %s`, (cmd) => {
+        expect(asks(tool, cmd)).toBe(true);
+      });
+    }
+  }
+
+  it.each([
+    "npm test",
+    "harness status",
+    "harness check design",
+    "harness advance",
+    'harness test --note "x"',
+    "node dist/cli/index.js status --json",
+    "npx vitest run",
+  ])("걸리지 않는다: %s", (cmd) => {
+    expect(asks("Bash", cmd)).toBe(false);
+    expect(asks("PowerShell", cmd)).toBe(false);
+  });
+
+  it("Bash 규칙마다 같은 PowerShell 규칙이 있다", () => {
+    const bash = ask.filter((r) => r.startsWith("Bash(")).map((r) => r.slice(5));
+    const ps = ask.filter((r) => r.startsWith("PowerShell(")).map((r) => r.slice(11));
+    expect(ps.sort()).toEqual(bash.sort());
+    expect(new Set(ask).size).toBe(ask.length);
+  });
+
+  it("CLI로 init --with-claude를 다시 실행하면 새 규칙이 중복 없이 병합된다", async () => {
+    const root = copyFixture("vitest-sample");
+    write(
+      root,
+      ".claude/settings.json",
+      JSON.stringify({
+        permissions: {
+          allow: ["Bash(ls:*)"],
+          ask: ["Bash(harness approve:*)", "Bash(rm:*)"],
+        },
+      }),
+    );
+    const h = cli(root);
+    expect((await h({}, "init", "--yes", "--runner", "vitest", "--with-claude")).code).toBe(0);
+    expect((await h({}, "init", "--yes", "--runner", "vitest", "--with-claude")).code).toBe(0);
+    const cur = JSON.parse(fs.readFileSync(path.join(root, ".claude/settings.json"), "utf8"));
+    expect(cur.permissions.allow).toEqual(["Bash(ls:*)"]);
+    expect(cur.permissions.ask).toEqual(expect.arrayContaining([...ask, "Bash(rm:*)"]));
+    expect(cur.permissions.ask).toHaveLength(ask.length + 1);
+  });
+});

@@ -98,9 +98,16 @@ harness new "calc에 나눗셈 divide 추가. 0으로 나누면 에러"
 
 > approve/reject/unlock/resume은 **사람 전용**이다. MCP 도구나 슬래시 커맨드에는 없다.
 >
-> **권한 확인 창은 보안 경계가 아니다.** `.claude/settings.json`의 `permissions.ask`는 등록된 명령 **글자 형태**(`harness approve …`, `npx harness approve …`, `node …dist/cli/index.js approve …`)에만 걸린다. 다른 형태로 부르면(셸 스크립트로 감싸기 등) 걸리지 않고, Claude Code가 아닌 에이전트(Codex 등)에는 아예 적용되지 않는다.
+> **권한 확인 창은 보안 경계가 아니다.** `harness init --with-claude`는 `.claude/settings.json`의 `permissions.ask`에 사람 전용 명령 규칙을 `Bash(...)`와 `PowerShell(...)` 양쪽으로 넣는다. 이 규칙은 명령 **글자**만 비교한다.
+> - 걸리는 형태: `harness approve …`, `npx harness …`, `npx --yes harness …`, `npm exec harness …`, `cmd /c harness …`, `harness.cmd …`, `./node_modules/.bin/harness …`, `bash -c "harness approve …"`, `node …dist/cli/index.js …`(슬래시·역슬래시·따옴표 경로).
+> - 안 걸리는 형태: `harness "approve" design`처럼 명령어를 따옴표로 감싸기, 변수나 별도 스크립트로 감싸기. Claude Code가 아닌 에이전트(Codex 등)에는 이 규칙이 아예 적용되지 않는다.
+> - 반대로 `echo "harness approve"`처럼 실행이 아닌 명령에도 확인 창이 뜰 수 있다. 확인만 한 번 더 하는 것이라 그대로 둔다.
+> - Claude Code 공식 문서([permission-modes](https://code.claude.com/docs/en/permission-modes))상 명시적 `ask` 규칙은 auto·bypassPermissions 모드에서도 확인 창을 띄운다. 비대화형 실행(`claude -p`)에서는 다른 승인 수단을 설정하지 않았다면 `ask`에 걸린 명령이 거부된다.
+> - **클라우드 세션(폰·웹)에서 `ask`가 적용되는지는 문서에 설명이 없고 아직 실기 확인 전이다.** AI-DIARY에서 확인 창 없이 승인된 원인도 아직 밝혀지지 않았다.
 >
-> 그래서 하네스는 이 명령들이 실행된 **환경을 기록**한다. `CLAUDECODE` 환경변수가 있거나 TTY가 없으면 `state.json`에 남기고, 실행 결과·`harness status`·`report.md`에 `⚠ design 승인이 에이전트 환경에서 실행됨(...)` 경고를 띄운다. 터미널(TTY)에서 실행했는데 `CLAUDECODE`가 보이면 계속할지 한 번 더 묻는다. 이것도 차단 장치가 아니라 **흔적 남기기**다(TTY 여부·환경변수는 꾸며낼 수 있다). 폰·태블릿·클라우드 세션에서는 확인 창에서 직접 허락하는 방식으로 승인할 수 있고, 이때도 경고가 남으니 본인이 한 승인인지 확인하면 된다.
+> 그래서 하네스는 이 명령들이 실행된 **환경을 기록**한다. `CLAUDECODE` 환경변수가 있거나 TTY가 없으면 `state.json`에 남기고, 실행 결과·`harness status`·`report.md`에 `⚠ design 승인이 에이전트 환경에서 실행됨(...)` 경고를 띄운다. 터미널(TTY)에서 실행했는데 `CLAUDECODE`가 보이면 계속할지 한 번 더 묻는다. 이것도 차단 장치가 아니라 **흔적 남기기**다.
+>
+> **경고가 없다고 사람이 승인했다는 증거는 아니다.** 환경변수를 지우고 가짜 TTY를 만들어 실행하거나(예: `env -u CLAUDECODE script -qec "harness approve design" /dev/null`), `CLAUDECODE`를 설정하지 않는 다른 에이전트가 TTY에서 실행하면 경고 없이 `{ "tty": true, "agents": [] }`로 기록된다. 경고는 "의심스러운 실행이 있었다"는 신호로만 쓴다.
 >
 > **설치 직후 확인법**: 버려도 되는 연습 피처를 하나 만들어 `design_review`까지 진행한 뒤, AI에게 "`harness approve design` 실행해 줘"라고 시켜 본다. 확인 창이 뜨면 **거절**한다. 확인 창 없이 실행됐다면 규칙이 적용되지 않은 것이다(세션 재시작, 명령 형태 확인).
 

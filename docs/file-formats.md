@@ -30,7 +30,7 @@
 └─ .claude/                      # init --with-claude
    ├─ commands/h-*.md
    ├─ agents/h-*.md
-   └─ settings.json              # permissions.ask에 사람 전용 명령 병합
+   └─ settings.json              # permissions.ask에 사람 전용 명령 규칙 병합(Bash·PowerShell, 보안 경계 아님)
 ```
 
 ## harness.yaml
@@ -138,6 +138,7 @@ tests:
   - `agents`: 감지된 에이전트 환경변수 **이름**(값은 저장하지 않음). 현재 목록은 `CLAUDECODE`뿐(`src/core/state.ts`의 `AGENT_ENV_VARS`).
   - `agents`가 비어 있지 않거나 `tty`가 `false`면 실행 결과·`status`(`warnings`)·`report.md`에 경고. `unlock`으로 `approvals.tests`가 지워져도 `history`에 남아 경고가 계속 보인다.
   - 차단 장치가 아니라 기록이다. `agents`가 있고 TTY이면 CLI가 계속할지 한 번 묻는다(거절 시 종료 코드 1).
+  - 경고가 없다고 사람이 실행했다는 증거는 아니다. 환경변수를 지우고 가짜 TTY로 실행하면 `{ "tty": true, "agents": [] }`로 남는다.
 
 - `phase`: `new | spec | design | design_review | tests | tests_review | build | verify | done | blocked`
 - `blocked`: `phase`가 `blocked`일 때만 `{ "reason": "...", "resumePhase": "<단계>", "at": "..." }`, 아니면 `null`.
