@@ -1,5 +1,5 @@
 import { ExitCode, HarnessError } from "./errors.js";
-import type { Actor, Phase, State } from "./state.js";
+import type { ActionEnv, Actor, Phase, State } from "./state.js";
 import type { Clock } from "./fsutil.js";
 
 /**
@@ -58,6 +58,8 @@ export interface TransitionOptions {
   clock: Clock;
   /** to === "blocked"일 때 필수 */
   blockedReason?: string;
+  /** 사람 전용 명령의 실행 환경(history에 남긴다) */
+  env?: ActionEnv;
 }
 
 /** 새 State를 돌려준다(원본 불변). 허용되지 않은 전이는 오류. */
@@ -95,6 +97,13 @@ export function transition(state: State, to: Phase, opts: TransitionOptions): St
     next.blocked = null;
   }
   next.phase = to;
-  next.history.push({ at, from, to, actor: opts.actor, ...(opts.note ? { note: opts.note } : {}) });
+  next.history.push({
+    at,
+    from,
+    to,
+    actor: opts.actor,
+    ...(opts.note ? { note: opts.note } : {}),
+    ...(opts.env ? { env: structuredClone(opts.env) } : {}),
+  });
   return next;
 }

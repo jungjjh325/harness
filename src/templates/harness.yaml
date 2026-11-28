@@ -1,6 +1,7 @@
 version: 1
 project:
   name: {{name}}
+  root: {{projectRoot}} # commands.*를 실행할 폴더(저장소 루트 기준). 경로는 모두 저장소 루트 기준
 runner: {{runner}} # vitest | pytest
 commands: # 하네스가 실행해도 되는 명령은 여기 적힌 것뿐
   test: "{{test}}"

@@ -1,0 +1,12 @@
+import pytest
+from calc import add
+
+
+def test_ac_001_adds_two_positives():
+    assert add(1, 2) == 3
+
+
+# AC-002: 음수도 더한다
+@pytest.mark.parametrize("a,b,expected", [(-1, -2, -3), (-5, 0, -5)])
+def test_negative(a, b, expected):
+    assert add(a, b) == expected

@@ -22,7 +22,10 @@ export interface RunResult {
 }
 
 export interface RunOptions {
+  /** 저장소 루트(절대경로). 로그·결과의 file은 여기 기준 */
   cwd: string;
+  /** 명령을 실행할 폴더(cwd 기준 상대경로, harness.yaml의 project.root). 기본 "." */
+  workdir?: string;
   /** 지정하면 이 파일들의 결과만 남긴다(명령에 덧붙이지 않음: 쉘 인젝션 방지) */
   files?: string[];
   /** 원본 로그를 쓸 위치(cwd 기준 상대경로) */

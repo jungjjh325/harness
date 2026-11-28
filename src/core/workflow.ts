@@ -2,9 +2,9 @@ import fs from "node:fs";
 import { ExitCode, HarnessError, type Issue } from "./errors.js";
 import { featureFile, toPosixRelative } from "./paths.js";
 import { readTextIfExists, writeFileAtomic, type Clock } from "./fsutil.js";
-import { configExists, loadConfig, type Config } from "./config.js";
+import { configExists, loadConfig, workdirOf, type Config } from "./config.js";
 import { isInitialized, readIndex, requireActive, createFeature } from "./feature.js";
-import { writeState, type State } from "./state.js";
+import { envWarnings, writeState, type State } from "./state.js";
 import { transition } from "./transitions.js";
 import { checkDesign, checkSpec, checkTests, type CheckKind, type CheckResult } from "./checks.js";
 import { evaluateRed } from "./gates.js";
@@ -15,6 +15,7 @@ import { execCommand, writeRawLog } from "./runners/exec.js";
 import { parseReview } from "./review.js";
 import { renderReport, type CommandCheck, type VerifyReport } from "./report.js";
 import { buildTraceMatrix } from "./trace.js";
+import { errorHints } from "./hints.js";
 
 /*
  * AI/누구나 쓸 수 있는 동작(status, new, check, advance, test, verify, record_questions).
@@ -58,6 +59,8 @@ export interface StatusResult {
   } | null;
   verify: { reviewRounds: number; maxReviewRounds: number; expectedReviewRound: number } | null;
   testChangeRequested: boolean;
+  /** 사람 전용 명령이 에이전트 환경(또는 TTY 없음)에서 실행된 기록 */
+  warnings: string[];
   next: NextStep;
 }
 
@@ -70,6 +73,7 @@ export function status(ctx: Ctx): StatusResult {
     build: null,
     verify: null,
     testChangeRequested: false,
+    warnings: [] as string[],
   };
   if (!isInitialized(ctx.root) || !configExists(ctx.root)) {
     return {
@@ -119,6 +123,7 @@ export function status(ctx: Ctx): StatusResult {
     build,
     verify,
     testChangeRequested: tcr,
+    warnings: envWarnings(state),
     next: nextStep(state, build, verify, tcr),
   };
 }
@@ -267,6 +272,7 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
       const { config, runner } = load(ctx.root);
       const result = await runner.run({
         cwd: ctx.root,
+        workdir: config.project.root,
         files: c.tasks!.testFiles,
         logPath: rel(state.featureId, "runs/tests-red.log"),
         timeoutMs: config.verify.timeoutMs,
@@ -276,6 +282,7 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
         return fail("테스트가 실행되지 못했습니다(오류). 테스트를 고치세요", [
           ...c.issues,
           ...red.issues,
+          ...errorHints(result.errors, implFiles(c.tasks!)),
         ]);
       return go("tests_review", [...c.issues, ...red.issues], "advance (red 확인)");
     }
@@ -315,6 +322,11 @@ export async function advance(ctx: Ctx): Promise<AdvanceResult> {
     default:
       return fail(`${from} 단계에서는 advance할 수 없습니다`);
   }
+}
+
+/** tasks.md의 모든 작업 files(구현 파일) */
+function implFiles(doc: { tasks: { files: string[] }[] }): string[] {
+  return [...new Set(doc.tasks.flatMap((t) => t.files))];
 }
 
 function rel(featureId: string, name: string): string {
@@ -393,6 +405,7 @@ export async function runTests(
   if (phase === "tests" || phase === "tests_review") {
     const result = await runner.run({
       cwd: ctx.root,
+      workdir: config.project.root,
       files: testFiles,
       logPath: rel(state.featureId, "runs/tests-red.log"),
       timeoutMs: config.verify.timeoutMs,
@@ -405,7 +418,7 @@ export async function runTests(
       attempt: null,
       taskPassed: null,
       result,
-      issues: red.issues,
+      issues: [...red.issues, ...errorHints(result.errors, implFiles(design.tasks))],
       message: !red.ok
         ? "실행 오류: 테스트를 고치세요"
         : red.issues.length
@@ -462,6 +475,7 @@ export async function runTests(
   const logPath = rel(state.featureId, `attempts/${task.id}-a${attempt}.log`);
   const result = await runner.run({
     cwd: ctx.root,
+    workdir: config.project.root,
     files: testFiles,
     logPath,
     timeoutMs: config.verify.timeoutMs,
@@ -525,6 +539,7 @@ export async function runTests(
   writeState(ctx.root, state);
   return {
     ...base,
+    issues: errorHints(result.errors, implFiles(design.tasks)),
     ok: taskPassed,
     phase: state.phase,
     task: task.id,
@@ -604,6 +619,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
   // 1. 전체 테스트
   const result = await runner.run({
     cwd: ctx.root,
+    workdir: config.project.root,
     logPath: rel(fid, "runs/verify-tests.log"),
     timeoutMs: config.verify.timeoutMs,
   });
@@ -628,7 +644,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
       continue;
     }
     const logPath = rel(fid, `runs/verify-${name}.log`);
-    const r = await execCommand(cmd, ctx.root, config.verify.timeoutMs);
+    const r = await execCommand(cmd, workdirOf(ctx.root, config), config.verify.timeoutMs);
     writeRawLog(ctx.root, logPath, cmd, r);
     const ok = r.exitCode === 0 && !r.timedOut;
     commands.push({ name, configured: true, ok, exitCode: r.exitCode, logPath });
@@ -637,7 +653,11 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
   let pct: number | null = null;
   if (config.commands.coverage) {
     const logPath = rel(fid, "runs/verify-coverage.log");
-    const r = await execCommand(config.commands.coverage, ctx.root, config.verify.timeoutMs);
+    const r = await execCommand(
+      config.commands.coverage,
+      workdirOf(ctx.root, config),
+      config.verify.timeoutMs,
+    );
     writeRawLog(ctx.root, logPath, config.commands.coverage, r);
     pct = parseCoverage(r.stdout + "\n" + r.stderr);
     let detail: string | undefined;
@@ -751,6 +771,7 @@ export async function verify(ctx: Ctx): Promise<VerifyReport> {
     traceIssues,
     review: { expectedRound, found, findings },
     reviewRounds: { used: state.verify.reviewRounds, max: config.verify.maxReviewRounds },
+    approvalWarnings: envWarnings(state),
   };
   writeFileAtomic(featureFile(ctx.root, fid, "report.md"), renderReport(report));
   return report;

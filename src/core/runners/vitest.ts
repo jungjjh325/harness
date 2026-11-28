@@ -4,7 +4,8 @@ import type { Runner, RunOptions, RunResult, TestResult } from "./types.js";
 import { execCommand, writeRawLog, commentsAbove } from "./exec.js";
 import { extractAcIds } from "../spec.js";
 import type { DeclaredTest } from "../trace.js";
-import { normalizeRelative } from "../paths.js";
+import { repoPathFromWorkdir } from "../paths.js";
+import { stripRoot } from "./pytest.js";
 
 const TEST_CALL_RE = /\b(?:it|test)(?:\.\w+)*\s*\(\s*(["'`])((?:\\.|(?!\1).)*)\1/;
 
@@ -83,19 +84,21 @@ export class VitestRunner implements Runner {
   }
 
   async run(opts: RunOptions): Promise<RunResult> {
-    const outRel = outputFileFromCommand(this.command);
-    if (outRel !== null && normalizeRelative(outRel) === null) {
+    const workdir = opts.workdir ?? ".";
+    const outCmd = outputFileFromCommand(this.command);
+    const outRel = repoPathFromWorkdir(workdir, outCmd ?? DEFAULT_JSON_OUTPUT);
+    if (outRel === null) {
       return {
         rawLogPath: opts.logPath,
         exitCode: null,
         status: "error",
         tests: [],
-        errors: ["--outputFile은 프로젝트 안의 상대경로여야 합니다"],
+        errors: ["--outputFile은 저장소 안을 가리키는 상대경로여야 합니다(project.root 기준)"],
       };
     }
-    const candidates = [outRel ?? DEFAULT_JSON_OUTPUT].map((p) => path.join(opts.cwd, p));
+    const candidates = [path.join(opts.cwd, outRel)];
     for (const c of candidates) fs.rmSync(c, { force: true });
-    const r = await execCommand(this.command, opts.cwd, opts.timeoutMs);
+    const r = await execCommand(this.command, path.join(opts.cwd, workdir), opts.timeoutMs);
     writeRawLog(opts.cwd, opts.logPath, this.command, r);
     const base = { rawLogPath: opts.logPath, exitCode: r.exitCode };
     if (r.timedOut)
@@ -123,7 +126,9 @@ export class VitestRunner implements Runner {
       const file = toRelative(opts.cwd, f.name);
       if (filter && !filter.has(file)) continue;
       if (f.assertionResults.length === 0 && f.status === "failed") {
-        errors.push(`${file}: 테스트 파일을 실행할 수 없습니다: ${firstLine(f.message)}`);
+        errors.push(
+          `${file}: 테스트 파일을 실행할 수 없습니다: ${stripRoot(firstLine(f.message), opts.cwd)}`,
+        );
         continue;
       }
       if (!declaredCache.has(file)) {

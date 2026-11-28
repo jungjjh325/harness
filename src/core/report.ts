@@ -33,6 +33,8 @@ export interface VerifyReport {
   traceIssues: Issue[];
   review: { expectedRound: number; found: number | null; findings: ReviewFinding[] };
   reviewRounds: { used: number; max: number };
+  /** 사람 전용 명령이 에이전트 환경에서 실행된 기록(state.json history) */
+  approvalWarnings?: string[];
 }
 
 const OUTCOME_LABEL: Record<VerifyOutcome, string> = {
@@ -51,6 +53,10 @@ export function renderReport(r: VerifyReport): string {
   if (r.reasons.length) {
     L.push("", "## 사유");
     for (const x of r.reasons) L.push(`- ${x}`);
+  }
+  if (r.approvalWarnings?.length) {
+    L.push("", "## ⚠ 승인 환경 경고");
+    for (const w of r.approvalWarnings) L.push(`- ${w}`);
   }
   L.push("", "## 1. 테스트 (AC + 회귀)");
   L.push(`- 상태: ${r.tests.status} (${r.tests.passed}/${r.tests.total} 통과)`);

@@ -1,0 +1,9 @@
+version: 1
+project:
+  name: pytest-subdir
+  root: backend
+runner: pytest
+commands:
+  test: "python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=../.harness/tmp/junit.xml"
+tests:
+  dir: "backend/tests"

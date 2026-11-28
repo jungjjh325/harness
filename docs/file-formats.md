@@ -30,7 +30,7 @@
 └─ .claude/                      # init --with-claude
    ├─ commands/h-*.md
    ├─ agents/h-*.md
-   └─ settings.json              # permissions.ask에 사람 전용 명령 병합
+   └─ settings.json              # permissions.ask에 사람 전용 명령 규칙 병합(Bash·PowerShell, 보안 경계 아님)
 ```
 
 ## harness.yaml
@@ -39,6 +39,7 @@
 version: 1
 project:
   name: my-project
+  root: "."                       # 선택. commands.*를 실행할 폴더(저장소 루트 기준, 기본 ".")
 runner: vitest                    # vitest | pytest
 commands:                         # 하네스가 실행하는 명령은 이것뿐
   test: "npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json"
@@ -61,7 +62,46 @@ implementer: claude-code
 | runner | 요구사항 | 기본값 |
 |---|---|---|
 | vitest | `--reporter=json`. 리포트 위치는 `--outputFile=<상대경로>`에서 읽는다(vitest 5+는 JSON을 stdout이 아니라 파일로 쓴다). 없으면 stdout → `.vitest/json/output.json` 순으로 찾는다. | `npx vitest run --reporter=json --outputFile=.harness/tmp/vitest.json` |
-| pytest | `--junitxml=<상대경로>` 필수(pytest 내장 기능, 플러그인 설치 불필요). | `python3 -m pytest -q -p no:cacheprovider --junitxml=.harness/tmp/junit.xml` |
+| pytest | `--junitxml=<상대경로>` 필수(pytest 내장 기능, 플러그인 설치 불필요). | `python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=.harness/tmp/junit.xml` |
+
+### project.root (하위 폴더 대상)
+
+저장소 안의 하위 폴더(예: `backend/`)가 실제 프로젝트일 때 쓴다.
+
+```yaml
+project:
+  name: ai-diary
+  root: backend
+commands:
+  test: "python3 -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=../.harness/tmp/junit.xml"
+tests:
+  dir: backend/tests   # 저장소 루트 기준
+```
+
+| 항목 | 기준 |
+|---|---|
+| `commands.*` 실행 위치 | `project.root` |
+| 명령 안의 `--junitxml`, `--outputFile` | `project.root` (합친 결과가 저장소 안이면 `..` 허용) |
+| `tests.dir`, `test_files`, `files`, 잠금, 추적, 결과의 `file` | 저장소 루트 |
+| 실행 로그, `.harness/` | 저장소 루트 |
+
+- 절대경로, 저장소 밖, 없는 폴더는 줄 번호가 있는 오류.
+- `project.root` 안에 `.harness/`나 `harness.yaml`이 있으면 오류(`findRoot`가 그 폴더를 저장소 루트로 오인한다).
+- pytest: JUnit의 `file`/`classname`은 **pytest rootdir 기준**이다. 하네스는 결과 파일을 `project.root` 안에서만 찾고 `project.root/`를 앞에 붙인다. 못 찾으면 오류("pytest rootdir가 project.root와 다른지 확인하세요") — `project.root`에 `pytest.ini`(또는 `pyproject.toml`의 `[tool.pytest.ini_options]`)를 두거나 명령에 `--rootdir=.`를 준다.
+- `harness init`은 루트와 바로 아래 폴더에서 스택 근거 파일을 찾는다. 후보가 둘 이상이면 대화형에서는 고르게 하고, `--yes`면 루트를 쓰고 다른 후보를 출력한다. TTY가 아니고 `--yes`도 없으면 후보를 보여 주고 중단한다. `--project-root <dir>`로 직접 지정할 수 있다.
+- 새 pytest 기본 명령에는 `-o junit_family=xunit1`(결과에 `file` 속성 포함)이 들어간다.
+
+- 실행 오류(수집 실패 등) 요약: pytest는 첫 줄에 traceback의 마지막 `E   ...` 줄(실제 원인)을 붙여 보여 준다. JUnit 메시지가 2000자를 넘으면 앞부분과 끝부분을 함께 남긴다. 저장소 절대경로는 지운다.
+- 원인별 안내(`issues`, severity `warning`, `안내:`로 시작): `harness test`·`advance`에서 실행 오류가 나면 붙는다. 판정은 그대로(error, advance 거부).
+
+  | 원인 | 안내 |
+  |---|---|
+  | `ModuleNotFoundError`, 모듈이 `tasks.md`의 `files`와 대응 | design.md 인터페이스대로 빈 stub(`raise NotImplementedError`) 작성 |
+  | `ModuleNotFoundError`, 대응 없음 | 패키지 설치, `pythonpath` / `project.root` 확인 |
+  | `ImportError: cannot import name` | 해당 모듈에 그 이름의 stub 추가 |
+  | `failed on setup` | fixture에서 난 예외. 호출을 테스트 함수 안으로 |
+  | `SyntaxError` | 표시된 파일의 구문 수정 |
+  | vitest `Cannot find module` / `Failed to resolve import` | 빈 stub(`throw new Error("not implemented")`) 작성 |
 
 - 하네스는 이 문자열을 **그대로** 쉘로 실행한다. 다른 문자열(파일 목록 등)을 이어 붙이지 않는다. 특정 파일만 보고 싶을 때는 전체를 실행한 뒤 결과를 걸러낸다.
 - 오류는 줄 번호와 함께 보고한다.
@@ -83,12 +123,22 @@ implementer: claude-code
   "featureId": "F-001-user-login",
   "phase": "build",
   "blocked": null,
-  "approvals": { "design": { "at": "...", "by": "user" }, "tests": { "at": "...", "by": "user" } },
+  "approvals": {
+    "design": { "at": "...", "by": "user", "env": { "tty": false, "agents": ["CLAUDECODE"] } },
+    "tests": { "at": "...", "by": "user" }
+  },
   "build": { "currentTask": "T-002", "attempts": { "T-001": 2, "T-002": 0 }, "completed": ["T-001"] },
   "verify": { "reviewRounds": 0 },
-  "history": [{ "at": "...", "from": "tests_review", "to": "build", "actor": "user", "note": "approve tests (테스트 잠금)" }]
+  "history": [{ "at": "...", "from": "tests_review", "to": "build", "actor": "user", "note": "approve tests (테스트 잠금)", "env": { "tty": true, "agents": [] } }]
 }
 ```
+
+- `env`(선택): 사람 전용 명령(approve/reject/unlock/resume)이 실행된 환경. `approvals.*`와 해당 `history` 항목에 남는다. 없는 기존 파일도 그대로 읽힌다.
+  - `tty`: 표준 입력이 터미널이었는지.
+  - `agents`: 감지된 에이전트 환경변수 **이름**(값은 저장하지 않음). 현재 목록은 `CLAUDECODE`뿐(`src/core/state.ts`의 `AGENT_ENV_VARS`).
+  - `agents`가 비어 있지 않거나 `tty`가 `false`면 실행 결과·`status`(`warnings`)·`report.md`에 경고. `unlock`으로 `approvals.tests`가 지워져도 `history`에 남아 경고가 계속 보인다.
+  - 차단 장치가 아니라 기록이다. `agents`가 있고 TTY이면 CLI가 계속할지 한 번 묻는다(거절 시 종료 코드 1).
+  - 경고가 없다고 사람이 실행했다는 증거는 아니다. 환경변수를 지우고 가짜 TTY로 실행하면 `{ "tty": true, "agents": [] }`로 남는다.
 
 - `phase`: `new | spec | design | design_review | tests | tests_review | build | verify | done | blocked`
 - `blocked`: `phase`가 `blocked`일 때만 `{ "reason": "...", "resumePhase": "<단계>", "at": "..." }`, 아니면 `null`.
@@ -133,6 +183,15 @@ implementer: claude-code
 
 검사(오류는 줄 번호 포함): 제목 `#`, `## 범위 밖`(또는 `Non-goals`) 섹션과 항목 1개 이상, `## 완료 조건`(또는 `Acceptance Criteria`) 섹션과 AC 1개 이상, `### AC-NNN: 제목` 형식, AC마다 Given/When/Then 각 한 번·이 순서·비어 있지 않음, AC ID 중복 금지.
 AC ID는 바꾸지 않고, 삭제한 번호는 재사용하지 않는다(현재는 작성 규칙으로만 강제).
+
+## design.md
+
+필수 `## ` 섹션: 구조, 모듈, 인터페이스, 데이터 모델, 에러 처리, 의존성. 검사는 모두 **경고**(`check design` 종료 코드 0, `approve design` 가능).
+
+- 섹션이 없으면 경고.
+- 섹션 본문이 비어 있으면 경고(헤딩 줄 번호 포함). 본문 = 다음 `## ` 전까지에서 빈 줄, 제목 줄, HTML 주석을 뺀 줄. `### ` 하위 섹션의 본문은 상위 섹션 본문으로 인정. "해당 없음" 한 줄이면 통과.
+- 코드 블록(```` ``` ````, `~~~`) 안의 `## `는 헤딩으로 보지 않는다(블록은 본문).
+- `tasks.md`의 `files` 경로가 design.md 어디에도 없으면 경고(전체 경로 또는 파일 이름이 언급되면 통과).
 
 ## tasks.md
 

@@ -36,6 +36,15 @@ export function resolveInside(root: string, rel: string): string {
   return path.join(root, norm);
 }
 
+/**
+ * 명령 안의 리포트 경로(실행 위치 workdir 기준)를 저장소 루트 기준으로 바꾼다.
+ * 합친 결과가 저장소 안이면 ..도 허용. 밖이거나 절대경로면 null.
+ */
+export function repoPathFromWorkdir(workdir: string, p: string): string | null {
+  if (!p || path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p)) return null;
+  return normalizeRelative(path.posix.join(workdir || ".", p.replace(/\\/g, "/")));
+}
+
 export function toPosixRelative(root: string, abs: string): string {
   return path.relative(root, abs).split(path.sep).join("/");
 }
