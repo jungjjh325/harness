@@ -107,10 +107,19 @@ export function reject(ctx: GateContext, gate: Gate, reason: string): State {
   return state;
 }
 
+const UNLOCK_PHASES: readonly State["phase"][] = ["build", "verify", "blocked"];
+
 /** 테스트 잠금 해제 → 게이트②(tests_review)로. 이전 잠금은 lock.prev.json으로 보존. */
 export function unlockTests(ctx: GateContext, reason: string): State {
   if (!reason?.trim()) throw new HarnessError("--reason이 필요합니다", ExitCode.USAGE);
   let state = requireActive(ctx.root);
+  // build/verify/blocked에서만 허용. tests 단계에서 허용하면 advance의 "전부 red 확인"을 건너뛰고 게이트②로 간다.
+  if (!UNLOCK_PHASES.includes(state.phase)) {
+    throw new HarnessError(
+      `현재 단계는 ${state.phase}입니다. unlock tests는 ${UNLOCK_PHASES.join("/")} 단계에서만 가능합니다.`,
+      ExitCode.USAGE,
+    );
+  }
   const p = lockPath(ctx.root, state.featureId);
   if (fs.existsSync(p)) fs.renameSync(p, featureFile(ctx.root, state.featureId, "lock.prev.json"));
   state = transition(state, "tests_review", {
