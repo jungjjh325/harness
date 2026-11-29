@@ -133,7 +133,8 @@ new → spec → design → design_review(게이트①) → tests → tests_revi
 ### 4.3 테스트 잠금
 - 게이트② 승인 시 `tests/` 중 해당 피처의 테스트 파일 전부의 SHA-256을 `lock.json`에 기록한다.
 - build/verify 단계 진입·종료 때마다 해시를 재검증한다. 불일치 시 `blocked`로 전환하고 어떤 파일이 바뀌었는지 보고한다.
-- 정당한 테스트 수정이 필요하면 `harness unlock tests --reason "<사유>"`(사람만 실행 가능)로 게이트②로 되돌린 뒤 재승인한다.
+- 정당한 테스트 수정이 필요하면 `harness unlock tests --reason "<사유>"`(사람만 실행 가능)로 게이트②로 되돌린 뒤 재승인한다. unlock은 build·verify·blocked 단계에서만 허용한다(tests 단계에서 허용하면 "전부 red 확인"을 건너뛴다).
+- `done` 이후에는 잠금을 검사하지 않고 unlock도 거부한다. 끝난 피처의 테스트 변경은 `harness new`로 새 피처를 만들어 진행한다.
 
 ### 4.4 AC↔테스트 추적
 - spec의 AC ID가 기준이다. 테스트는 이름 또는 주석에 AC ID를 포함해야 한다(예: `it("AC-001: 올바른 비밀번호로 로그인하면 토큰을 반환한다", ...)`).
@@ -342,7 +343,7 @@ interface Runner {
 | `harness advance` | 현재 단계가 완료 조건을 만족하면 다음 단계로 전이(게이트 제외) | AI |
 | `harness approve design\|tests` | 게이트 승인 | **사람만** |
 | `harness reject design\|tests --reason "..."` | 게이트 반려 | **사람만** |
-| `harness unlock tests --reason "..."` | 테스트 잠금 해제 → 게이트②로 | **사람만** |
+| `harness unlock tests --reason "..."` | 테스트 잠금 해제 → 게이트②로 (build·verify·blocked 단계에서만) | **사람만** |
 | `harness test [--task T-001]` | 러너 실행, 결과 요약, 시도 횟수 기록 | AI |
 | `harness verify` | 6장 FR-6 전체 실행, `report.md` 생성 | AI |
 | `harness resume` | blocked 해제(사유 해결 후) | **사람만** |

@@ -361,7 +361,7 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
     });
   program
     .command("unlock")
-    .description(`${HUMAN_ONLY} 테스트 잠금 해제 → 게이트②로`)
+    .description(`${HUMAN_ONLY} 테스트 잠금 해제 → 게이트②로 (build/verify/blocked 단계에서만)`)
     .addArgument(new Command().createArgument("<what>", "tests").choices(["tests"]))
     .requiredOption("--reason <text>", "해제 사유")
     .addOption(json)

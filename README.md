@@ -142,8 +142,10 @@ harness status
 | `harness verify` | 전체 검증 → `report.md` | AI |
 | `harness approve design\|tests` | 게이트 승인 | **사람만** |
 | `harness reject design\|tests --reason "..."` | 게이트 반려 | **사람만** |
-| `harness unlock tests --reason "..."` | 테스트 잠금 해제 → 게이트②로 | **사람만** |
+| `harness unlock tests --reason "..."` | 테스트 잠금 해제 → 게이트②로 (build·verify·blocked 단계에서만) | **사람만** |
 | `harness resume` | blocked 해제 | **사람만** |
+
+> `done` 이후에는 잠금을 검사하지 않고 `unlock`도 거부된다. 끝난 피처의 테스트를 바꿔야 하면 `harness new "..."`로 새 피처를 만들어 같은 흐름으로 진행한다.
 
 모든 명령은 `--json`을 지원한다. 종료 코드: `0` 성공, `1` 검증 실패, `2` 사용 오류, `3` 내부 오류.
 
